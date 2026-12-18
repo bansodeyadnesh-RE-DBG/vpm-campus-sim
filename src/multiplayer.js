@@ -66,6 +66,7 @@ function disposeAvatarResources(avatar, nametag) {
 export function createMultiplayerManager({
   scene,
   createAvatar,
+  applyAvatarSeed,
   createCoffeeCup,
   setAvatarSeatedPose,
   getLocalState,
@@ -230,12 +231,12 @@ export function createMultiplayerManager({
 
     let rp = remotePlayers.get(data.id);
     if (!rp) {
-      const avatar = createAvatar({ shirtColor: data.shirtColor });
+      const avatar = createAvatar({ shirtColor: data.shirtColor, seed: data.name });
       avatar.position.set(data.x ?? 0, data.y ?? 0, data.z ?? 0);
       avatar.rotation.y = data.yaw ?? 0;
 
       const nametag = createPlayerNametag(data.name, data.shirtColor);
-      nametag.position.set(0, data.isSeated ? 2.18 : 2.48, 0);
+      nametag.position.set(0, data.isSeated ? 2.25 : 2.55, 0);
       avatar.add(nametag);
       scene.add(avatar);
 
@@ -275,14 +276,18 @@ export function createMultiplayerManager({
     rp.name = data.name;
     rp.shirtColor = data.shirtColor;
     if (profileChanged) {
-      rp.avatar.userData.shirtMat.color.set(data.shirtColor);
+      if (applyAvatarSeed) {
+        applyAvatarSeed(rp.avatar, data.name, data.shirtColor);
+      } else {
+        rp.avatar.userData.shirtMat.color.set(data.shirtColor);
+      }
       rp.avatar.remove(rp.nametag);
       if (rp.nametag.material) {
         if (rp.nametag.material.map) rp.nametag.material.map.dispose();
         rp.nametag.material.dispose();
       }
       rp.nametag = createPlayerNametag(data.name, data.shirtColor);
-      rp.nametag.position.set(0, rp.isSeated ? 2.18 : 2.48, 0);
+      rp.nametag.position.set(0, rp.isSeated ? 2.25 : 2.55, 0);
       rp.avatar.add(rp.nametag);
     }
     updateStatusUI();

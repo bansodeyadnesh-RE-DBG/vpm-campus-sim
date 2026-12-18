@@ -421,7 +421,7 @@ function addPitchedGableRoof(parent, width, depth, wallHeight, ridgeHeight, over
 }
 
 function createBaristaBot(createAvatar) {
-  const bot = createAvatar({ shirtColor: 0x7c2d12 });
+  const bot = createAvatar({ shirtColor: 0x7c2d12, seed: 'Barista Kabir', castShadow: false });
   const apronMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.85 });
   const apron = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.68, 0.37), apronMat);
   apron.position.set(0, 1.04, 0.02);
@@ -429,9 +429,9 @@ function createBaristaBot(createAvatar) {
   bot.add(apron);
 
   const capMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.8 });
-  const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.24), capMat);
-  capBrim.position.set(0, 1.94, 0.22);
-  bot.add(capBrim);
+  const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 0.24), capMat);
+  capBrim.position.set(0, 0.16, 0.22);
+  bot.userData.head.add(capBrim);
 
   const nametag = createPlayerNametag('Barista Kabir', '#f59e0b');
   nametag.position.set(0, 2.52, 0);
@@ -1058,7 +1058,8 @@ function createCampusCanteen({ lowPower = false } = {}) {
   const canteenLightSpecs = lowPower
     ? [
         [-6.5, floorY + 3.4, 0, 12.0, 32],
-        [9.0, floorY + 4.1, 0, 12.0, 32],
+        [4.5, floorY + 4.1, -3.5, 11.0, 30],
+        [10.0, floorY + 4.1, 3.5, 11.0, 30],
       ]
     : [
         [-7.5, floorY + 3.2, -6.0, 10.5, 26],

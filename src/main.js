@@ -34,6 +34,7 @@ import {
 } from './landmarks.js';
 import { createCanteenAndCafe, createCoffeeCupMesh } from './bistroLandmarks.js';
 import { createPolytechnicInteriorSystem } from './polytechnicInterior.js';
+import { createAvatar, applyAvatarSeed, setAvatarSeatedPose } from './avatar.js';
 import { createMultiplayerManager } from './multiplayer.js';
 import { createMobileControls } from './mobileControls.js';
 
@@ -84,19 +85,18 @@ const isMobileDevice =
   typeof window !== 'undefined' &&
   (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
-setTextureAnisotropy(isMobileDevice ? 2 : 4);
+setTextureAnisotropy(4);
 
+const initialPixelRatio = isMobileDevice
+  ? Math.min(window.devicePixelRatio || 1, 1.45)
+  : Math.min(window.devicePixelRatio || 1, 1.75);
 const renderer = new THREE.WebGLRenderer({
   antialias: !isMobileDevice,
   powerPreference: 'high-performance',
   stencil: false,
 });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(
-  isMobileDevice
-    ? Math.min(window.devicePixelRatio || 1, 1.15)
-    : Math.min(window.devicePixelRatio || 1, 1.75)
-);
+renderer.setPixelRatio(initialPixelRatio);
 renderer.shadowMap.enabled = !isMobileDevice;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -288,7 +288,7 @@ scene.add(
         float fbm(vec2 p) {
           float v = 0.0;
           float a = 0.5;
-          for (int i = 0; i < ${isMobileDevice ? 2 : 4}; i++) {
+          for (int i = 0; i < ${isMobileDevice ? 3 : 4}; i++) {
             v += a * noise2(p);
             p = p * 2.05 + vec2(13.1, 7.7);
             a *= 0.5;
@@ -473,9 +473,9 @@ const waterMat = new THREE.MeshStandardMaterial({
   normalMap: waterNormalTexture,
   normalScale: new THREE.Vector2(0.55, 0.55),
   color: new THREE.Color(0x268fb2),
-  roughness: 0.08,
-  metalness: 0.35,
-  envMapIntensity: 1.35,
+  roughness: 0.06,
+  metalness: 0.38,
+  envMapIntensity: 1.5,
 });
 const turfMat = new THREE.MeshStandardMaterial({
   map: createTurfTexture(),
@@ -871,61 +871,8 @@ function resolveCollisions(pos, radius = 0.65) {
   }
 }
 
-// --- Walkable Low-Poly Avatar ---
-function createAvatar({ shirtColor = 0x2563eb } = {}) {
-  const root = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.7 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.75 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-  const bagMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.9 });
-
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.75, 0.34), shirtMat);
-  torso.position.y = 1.12;
-  torso.castShadow = true;
-  root.add(torso);
-
-  const bag = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.2), bagMat);
-  bag.position.set(0, 1.15, -0.25);
-  bag.castShadow = true;
-  root.add(bag);
-
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.44), skinMat);
-  head.position.y = 1.76;
-  head.castShadow = true;
-  root.add(head);
-
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.16, 0.47), hairMat);
-  hair.position.y = 1.96;
-  hair.castShadow = true;
-  root.add(hair);
-
-  function makeLimb(w, h, d, mat, x, y) {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, 0);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    mesh.position.y = -h / 2;
-    mesh.castShadow = true;
-    pivot.add(mesh);
-    root.add(pivot);
-    return pivot;
-  }
-
-  root.userData = {
-    torso,
-    bag,
-    head,
-    hair,
-    shirtMat,
-    leftLeg: makeLimb(0.23, 0.75, 0.23, pantsMat, -0.16, 0.75),
-    rightLeg: makeLimb(0.23, 0.75, 0.23, pantsMat, 0.16, 0.75),
-    leftArm: makeLimb(0.19, 0.68, 0.19, shirtMat, -0.43, 1.44),
-    rightArm: makeLimb(0.19, 0.68, 0.19, shirtMat, 0.43, 1.44),
-  };
-  return root;
-}
-
-const player = createAvatar();
+// --- Walkable Expressive Campus Avatar (built in ./avatar.js) ---
+const player = createAvatar({ castShadow: !isMobileDevice });
 scene.add(player);
 
 // --- Geometry Helpers ---
@@ -2788,7 +2735,7 @@ function populateEnvironment() {
     });
     scene.add(poleInst, bulbInst, lampHaloInst);
 
-    const lightCount = Math.min(isMobileDevice ? 2 : 10, validLamps.length);
+    const lightCount = Math.min(isMobileDevice ? 4 : 10, validLamps.length);
     for (let i = 0; i < lightCount; i++) {
       const lampIndex =
         lightCount === 1
@@ -3425,25 +3372,10 @@ function getNearestComputerLabSeat(maxDistance) {
   return nearest;
 }
 
-function setAvatarSeatedPose(avatar, isSeated) {
-  const { torso, bag, head, hair, leftLeg, rightLeg, leftArm, rightArm } = avatar.userData;
-  torso.position.y = isSeated ? 0.9 : 1.12;
-  bag.position.y = isSeated ? 0.92 : 1.15;
-  head.position.y = isSeated ? 1.5 : 1.76;
-  hair.position.y = isSeated ? 1.7 : 1.96;
-  leftLeg.position.y = isSeated ? 0.52 : 0.75;
-  rightLeg.position.y = isSeated ? 0.52 : 0.75;
-  leftLeg.rotation.x = isSeated ? -Math.PI / 2 : 0;
-  rightLeg.rotation.x = isSeated ? -Math.PI / 2 : 0;
-  leftArm.position.y = isSeated ? 1.1 : 1.44;
-  rightArm.position.y = isSeated ? 1.1 : 1.44;
-  leftArm.rotation.x = isSeated ? -0.25 : 0;
-  rightArm.rotation.x = isSeated ? -0.25 : 0;
-}
-
 const multiplayer = createMultiplayerManager({
   scene,
-  createAvatar,
+  createAvatar: (opts = {}) => createAvatar({ ...opts, castShadow: !isMobileDevice }),
+  applyAvatarSeed,
   createCoffeeCup: createCoffeeCupMesh,
   setAvatarSeatedPose,
   getLocalState: () => ({
@@ -3458,7 +3390,7 @@ const multiplayer = createMultiplayerManager({
     hasCoffee,
   }),
   onLocalProfileChange: (profile) => {
-    player.userData.shirtMat.color.set(profile.shirtColor);
+    applyAvatarSeed(player, profile.name, profile.shirtColor);
   },
   onTimeSync: (syncedIndex, immediate) => {
     const idx = ((syncedIndex % TIME_PRESETS.length) + TIME_PRESETS.length) % TIME_PRESETS.length;
@@ -3936,9 +3868,28 @@ function getInteriorFloorHeight(x, z, currentHeight) {
   return bestFloor;
 }
 
+let fpsAccumTime = 0;
+let fpsFrameCount = 0;
+let adaptiveDprApplied = false;
+
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
+
+  if (isMobileDevice && !adaptiveDprApplied) {
+    fpsAccumTime += rawDt;
+    fpsFrameCount += 1;
+    if (fpsAccumTime >= 1.6) {
+      const avgFps = fpsFrameCount / fpsAccumTime;
+      if (avgFps < 22) {
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.12));
+        adaptiveDprApplied = true;
+      }
+      fpsAccumTime = 0;
+      fpsFrameCount = 0;
+    }
+  }
 
   skyUniforms.time.value += dt;
   waterTexture.offset.x += dt * 0.012;
