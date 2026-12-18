@@ -5,6 +5,7 @@ export function createMobileControls({
   onJump,
   onSitToggle,
   onCoffee,
+  onShop,
   onCycleTime,
   onToggleFreeCam,
   onLookDelta,
@@ -17,6 +18,7 @@ export function createMobileControls({
   const sprintBtnEl = document.getElementById('mobileSprintBtn');
   const sitBtnEl = document.getElementById('mobileSitBtn');
   const coffeeBtnEl = document.getElementById('mobileCoffeeBtn');
+  const shopBtnEl = document.getElementById('mobileShopBtn');
   const timeBtnEl = document.getElementById('mobileTimeBtn');
   const camBtnEl = document.getElementById('mobileCamBtn');
   const placesBtnEl = document.getElementById('mobilePlacesBtn');
@@ -174,6 +176,12 @@ export function createMobileControls({
     if (!isBlocked() && onCoffee) onCoffee();
   });
 
+  shopBtnEl?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isBlocked() && onShop) onShop();
+  });
+
   timeBtnEl.addEventListener('click', (e) => {
     e.stopPropagation();
     onCycleTime();
@@ -271,6 +279,9 @@ export function createMobileControls({
     },
     setCoffeeVisible: (visible) => {
       coffeeBtnEl.classList.toggle('visible', Boolean(visible));
+    },
+    setShopVisible: (visible) => {
+      shopBtnEl?.classList.toggle('visible', Boolean(visible));
     },
     setFreeCamActive: (active) => {
       camBtnEl.classList.toggle('active', Boolean(active));

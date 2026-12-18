@@ -33,6 +33,7 @@ import {
   createPolytechnicFrontage,
 } from './landmarks.js';
 import { createCanteenAndCafe, createCoffeeCupMesh } from './bistroLandmarks.js';
+import { createStationeryShop } from './stationeryShop.js';
 import { createPolytechnicInteriorSystem } from './polytechnicInterior.js';
 import { createAvatar, applyAvatarSeed, setAvatarSeatedPose } from './avatar.js';
 import { createMultiplayerManager } from './multiplayer.js';
@@ -3074,6 +3075,53 @@ async function loadCampus() {
   teleportPoints.cafe = cafe.teleportPoint;
   teleportPoints.canteen = canteen.teleportPoint;
 
+  // Compact non-enterable Stationery & Print Shop flush against BRIMS SE wing near (22, 78) facing (35, 79)
+  const brimsRec = rawBuildings.find((b) => b.id === 'way/352965428');
+  if (brimsRec && brimsRec.polys.length > 0) {
+    const brimsOuter = ringToWorldXZ(brimsRec.polys[0][0]);
+    let bestShopEdge = null;
+    let bestShopDist = Infinity;
+    for (let i = 0; i < brimsOuter.length - 1; i++) {
+      const a = brimsOuter[i], b = brimsOuter[i + 1];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len < 8) continue;
+      const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+      const d = Math.hypot(mx - 22.0, mz - 77.6);
+      if (d < bestShopDist) {
+        bestShopDist = d;
+        let nx = -(b.z - a.z) / len, nz = (b.x - a.x) / len;
+        if (pointInRing(mx + nx * 1.0, mz + nz * 1.0, brimsOuter)) {
+          nx = -nx;
+          nz = -nz;
+        }
+        bestShopEdge = { mx, mz, nx, nz };
+      }
+    }
+    if (bestShopEdge) {
+      stationerySystem = createStationeryShop({
+        position: { x: bestShopEdge.mx, z: bestShopEdge.mz },
+        rotationY: Math.atan2(bestShopEdge.nx, bestShopEdge.nz),
+        createAvatar: (opts = {}) => createAvatar({ ...opts, castShadow: false }),
+        lowPower: isMobileDevice,
+      });
+      scene.add(stationerySystem.group);
+      registerGroupBoxColliders(stationerySystem.group, stationerySystem.colliders);
+      const shopLabel = createLabelSprite('Stationery & Print Shop');
+      shopLabel.position.set(
+        bestShopEdge.mx + bestShopEdge.nx * 1.8,
+        5.1,
+        bestShopEdge.mz + bestShopEdge.nz * 1.8
+      );
+      scene.add(shopLabel);
+      landmarkClearZones.push({
+        x: stationerySystem.interactPos.x,
+        z: stationerySystem.interactPos.z,
+        r: 7.5,
+      });
+      teleportPoints.stationery = stationerySystem.teleportPoint;
+    }
+  }
+
   populateEnvironment();
   applyTimeOfDay(timeIndex, true);
   renderer.shadowMap.needsUpdate = true;
@@ -3093,10 +3141,16 @@ const posLabelEl = document.getElementById('posLabel');
 const seatHintEl = document.getElementById('seatHint');
 const coffeeToastEl = document.getElementById('coffeeToast');
 let bistroSystem = null;
+let stationerySystem = null;
 let hasCoffee = false;
+let heldSnackMesh = null;
 let sipTimer = 0;
 let baristaWaveTimer = 0;
+let shopkeeperWaveTimer = 0;
 let coffeeToastTimer = null;
+let stationeryModalOpen = false;
+let studentCoins = 200;
+const stationeryBag = [];
 
 const currentTimeState = {
   skyTop: new THREE.Color(),
@@ -3202,6 +3256,10 @@ function syncSceneFromTimeState() {
     const nightFactor = Math.min(1, currentTimeState.windowGlow / 0.95);
     bistroSystem.updateLighting(nightFactor, currentTimeState.lampColor);
   }
+  stationerySystem?.updateLighting(
+    Math.min(1, currentTimeState.windowGlow / 0.9),
+    currentTimeState.lampColor
+  );
 
   const polyNightFactor = Math.min(1, currentTimeState.windowGlow / 0.9);
   polytechnicFrontageLighting?.(polyNightFactor, currentTimeState.lampColor);
@@ -3484,8 +3542,97 @@ function showCoffeeToast(msg) {
   }, 3200);
 }
 
+function isNearStationery() {
+  if (!stationerySystem) return false;
+  const p = stationerySystem.interactPos;
+  return Math.hypot(player.position.x - p.x, player.position.z - p.z) < 4.2;
+}
+
+const stationeryModalEl = document.getElementById('stationeryModal');
+const shopBalanceBadgeEl = document.getElementById('shopBalanceBadge');
+const shopBagSummaryEl = document.getElementById('shopBagSummary');
+const shopItemsListEl = document.getElementById('shopItemsList');
+const shopCloseBtnEl = document.getElementById('shopCloseBtn');
+
+function updateShopUI() {
+  if (shopBalanceBadgeEl) shopBalanceBadgeEl.textContent = `₹${studentCoins}`;
+  if (shopBagSummaryEl) {
+    shopBagSummaryEl.textContent =
+      stationeryBag.length === 0
+        ? 'Bag: Empty'
+        : `Bag: ${stationeryBag.slice(-3).join(', ')}`;
+  }
+}
+
+function openStationeryShop() {
+  if (!stationeryModalEl || paused || multiplayer.isModalOpen()) return;
+  stationeryModalOpen = true;
+  modalOpen = true;
+  clearMovementKeys();
+  releasePointerWithoutPause();
+  updateShopUI();
+  stationeryModalEl.classList.add('visible');
+  stationeryModalEl.setAttribute('aria-hidden', 'false');
+}
+
+function closeStationeryShop() {
+  if (!stationeryModalEl) return;
+  stationeryModalOpen = false;
+  modalOpen = multiplayer.isModalOpen();
+  stationeryModalEl.classList.remove('visible');
+  stationeryModalEl.setAttribute('aria-hidden', 'true');
+}
+
+shopCloseBtnEl?.addEventListener('click', closeStationeryShop);
+
+shopItemsListEl?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.shop-item-btn');
+  if (!btn) return;
+  const item = btn.dataset.item;
+  const price = Number(btn.dataset.price || 0);
+  if (studentCoins < price) {
+    studentCoins += 100; // Instant campus allowance refill so players never get stuck
+    showCoffeeToast('💳 Pocket money refilled (+₹100)!');
+  }
+  studentCoins -= price;
+  shopkeeperWaveTimer = 1.5;
+
+  const labels = {
+    print: 'Printed Lab Manual',
+    notebook: 'Notebook & Pens',
+    sheets: 'A2 Drawing Sheets',
+    dairy: 'Dairy Chocolate',
+    wafer: 'Wafer Chocolate',
+  };
+  stationeryBag.push(labels[item] || item);
+  updateShopUI();
+
+  if (item === 'dairy' || item === 'wafer') {
+    if (heldSnackMesh) player.userData.rightArm.remove(heldSnackMesh);
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.05, 0.24),
+      new THREE.MeshStandardMaterial({
+        color: item === 'dairy' ? 0x6d28d9 : 0xdc2626,
+        roughness: 0.45,
+      })
+    );
+    bar.position.set(0, -0.62, 0.12);
+    player.userData.rightArm.add(bar);
+    heldSnackMesh = bar;
+    sipTimer = 1.35;
+    showCoffeeToast(`🍫 Bought ${labels[item]} (₹${price})! Enjoy!`);
+  } else {
+    showCoffeeToast(`🛍️ Bought ${labels[item]} (₹${price}) from Riya!`);
+  }
+  closeStationeryShop();
+});
+
 function handleCoffeeAction() {
   if (paused || modalOpen || freeCamMode) return;
+  if (isNearStationery()) {
+    openStationeryShop();
+    return;
+  }
   if (isNearBarista()) {
     if (!hasCoffee) {
       hasCoffee = true;
@@ -3519,6 +3666,7 @@ mobileControls = createMobileControls({
     { key: 'computerLab', label: '7 · Computer Lab' },
     { key: 'canteen', label: '8 · Canteen' },
     { key: 'cafe', label: '9 · Cafe' },
+    { key: 'stationery', label: 'Stationery Shop' },
   ],
   onTeleport: (key) => teleportTo(teleportPoints[key]),
   onJump: triggerJump,
@@ -3526,6 +3674,7 @@ mobileControls = createMobileControls({
     if (!freeCamMode) toggleComputerLabSeat();
   },
   onCoffee: handleCoffeeAction,
+  onShop: openStationeryShop,
   onCycleTime: cycleTimeOfDay,
   onToggleFreeCam: toggleFreeCam,
   onLookDelta: (dx, dy) => {
@@ -3579,6 +3728,13 @@ function toggleComputerLabSeat() {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (stationeryModalOpen) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      closeStationeryShop();
+    }
+    return;
+  }
   if (modalOpen || multiplayer.isChatFocused()) return;
 
   if (e.code === 'Enter' && !e.repeat && !paused) {
@@ -3776,7 +3932,9 @@ function updatePlayer(dt) {
 
   posLabelEl.textContent = `(${Math.round(player.position.x)}, ${Math.round(player.position.z)})`;
   const nearBarista = isNearBarista();
-  mobileControls.setCoffeeVisible(nearBarista || hasCoffee);
+  const nearStationery = isNearStationery();
+  mobileControls.setCoffeeVisible(!nearStationery && (nearBarista || hasCoffee));
+  mobileControls.setShopVisible(nearStationery);
 
   const nearbySeat = getNearestComputerLabSeat(2.1);
   if (nearbySeat) {
@@ -3786,6 +3944,10 @@ function updatePlayer(dt) {
       : nearbySeat.prompt || 'Press F or tap Sit to use this PC';
     seatHintEl.classList.add('visible');
     mobileControls.setSitState({ visible: !occupant, label: 'Sit' });
+  } else if (nearStationery) {
+    seatHintEl.textContent = 'Press E or tap Shop to buy prints, pens & chocolates';
+    seatHintEl.classList.add('visible');
+    mobileControls.setSitState({ visible: false });
   } else if (nearBarista) {
     seatHintEl.textContent = hasCoffee
       ? 'Press E to sip coffee (or chat with Barista Kabir)'
@@ -3922,6 +4084,16 @@ function animate() {
       barista.userData.rightArm.rotation.x = Math.sin(skyUniforms.time.value * 1.8) * 0.08;
     }
     barista.userData.head.rotation.y = Math.sin(skyUniforms.time.value * 0.9) * 0.16;
+  }
+  if (stationerySystem) {
+    const keeper = stationerySystem.shopkeeper;
+    if (shopkeeperWaveTimer > 0) {
+      shopkeeperWaveTimer = Math.max(0, shopkeeperWaveTimer - dt);
+      keeper.userData.rightArm.rotation.x = -1.2 * Math.sin((shopkeeperWaveTimer / 1.5) * Math.PI);
+    } else {
+      keeper.userData.rightArm.rotation.x = Math.sin(skyUniforms.time.value * 1.4) * 0.06;
+    }
+    keeper.userData.head.rotation.y = Math.sin(skyUniforms.time.value * 0.8 + 1.0) * 0.18;
   }
   updateMouseLook(dt);
   updatePlayer(dt);
