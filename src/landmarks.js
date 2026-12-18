@@ -1,0 +1,1265 @@
+import * as THREE from 'three';
+
+function makeCanvas(w, h) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  return { canvas, ctx: canvas.getContext('2d') };
+}
+
+function makeTex(canvas, repeatX = 1, repeatY = 1) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function createFountainTileTexture() {
+  const { canvas, ctx } = makeCanvas(256, 64);
+  ctx.fillStyle = '#e8f7ff';
+  ctx.fillRect(0, 0, 256, 64);
+  for (let x = 0; x < 256; x += 10) {
+    for (let y = 0; y < 64; y += 10) {
+      const r = (x * 13 + y * 29) % 12;
+      ctx.fillStyle = r < 2 ? '#0284c7' : r < 5 ? '#7dd3fc' : '#f0f9ff';
+      ctx.fillRect(x + 1, y + 1, 8, 8);
+    }
+  }
+  return makeTex(canvas, 8, 1);
+}
+
+function createFlutedStoneTexture() {
+  const { canvas, ctx } = makeCanvas(256, 128);
+  ctx.fillStyle = '#4c4f54';
+  ctx.fillRect(0, 0, 256, 128);
+  for (let x = 0; x < 256; x += 8) {
+    ctx.fillStyle = '#62666d';
+    ctx.fillRect(x, 0, 4, 128);
+    ctx.fillStyle = '#383a3e';
+    ctx.fillRect(x + 4, 0, 4, 128);
+  }
+  return makeTex(canvas, 4, 1);
+}
+
+function createMemorialWallTexture() {
+  const { canvas, ctx } = makeCanvas(512, 256);
+  ctx.fillStyle = '#181a1f';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, 492, 236);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#d4af37';
+  ctx.font = 'bold 20px system-ui, sans-serif';
+  ctx.fillText('स्वप्न साकारत आहे...', 256, 38);
+
+  // Subtle inscribed gold text columns mimicking the memorial wall
+  ctx.fillStyle = 'rgba(226, 192, 92, 0.68)';
+  for (let col = 0; col < 6; col++) {
+    const x = 52 + col * 76;
+    for (let row = 0; row < 10; row++) {
+      const w = 42 + ((col * 7 + row * 11) % 18);
+      ctx.fillRect(x - w / 2, 62 + row * 16, w, 4);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCorrugatedTexture(baseHex = '#8d908a', ribHex = '#575b56', rx = 5, ry = 6) {
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 10) {
+    ctx.fillStyle = ribHex;
+    ctx.fillRect(0, y, 256, 3);
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(0, y + 3, 256, 2);
+  }
+  return makeTex(canvas, rx, ry);
+}
+
+function createBannerTexture({ bg, border, lines, width = 512, height = 192 }) {
+  const { canvas, ctx } = makeCanvas(width, height);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+  if (border) {
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, width - 12, height - 12);
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const line of lines) {
+    ctx.fillStyle = line.color;
+    ctx.font = line.font;
+    ctx.fillText(line.text, width / 2, line.y, width - 36);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSlantedCylinder(radius, height, slopeX, slopeZ, mat, capMat = null) {
+  const group = new THREE.Group();
+  const geo = new THREE.CylinderGeometry(radius, radius, height, 32, 1, false);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y > 0) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      pos.setY(i, y + x * slopeX + z * slopeZ);
+    }
+  }
+  geo.translate(0, height / 2, 0);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+
+  if (capMat) {
+    const capGeo = new THREE.CylinderGeometry(radius * 0.94, radius * 0.94, 0.05, 32);
+    const capPos = capGeo.attributes.position;
+    for (let i = 0; i < capPos.count; i++) {
+      const x = capPos.getX(i);
+      const z = capPos.getZ(i);
+      capPos.setY(i, capPos.getY(i) + x * slopeX + z * slopeZ);
+    }
+    capGeo.computeVertexNormals();
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.y = height + 0.01;
+    group.add(cap);
+  }
+  return group;
+}
+
+function createAshokaTree(height = 8.8) {
+  const group = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.12, 0.24, height * 0.65, 7),
+    new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.95 })
+  );
+  trunk.position.y = height * 0.32;
+  group.add(trunk);
+
+  const leafMats = [
+    new THREE.MeshStandardMaterial({ color: 0x42752e, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: 0x518838, roughness: 0.86 }),
+    new THREE.MeshStandardMaterial({ color: 0x356426, roughness: 0.9 }),
+  ];
+
+  // Organic multi-cluster tall narrow Ashoka foliage
+  const clusterCount = 26;
+  for (let i = 0; i < clusterCount; i++) {
+    const t = i / (clusterCount - 1);
+    const angle = i * 2.39996;
+    const maxR = Math.sin(Math.pow(t, 0.65) * Math.PI) * 1.15 + (1 - t) * 0.55;
+    const rad = maxR * (0.28 + ((i * 7) % 5) * 0.09);
+    const clusterR = 0.55 + (1 - t) * 0.42;
+    const blob = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(clusterR, 1),
+      leafMats[i % leafMats.length]
+    );
+    blob.position.set(
+      Math.cos(angle) * rad,
+      1.95 + t * (height - 2.1),
+      Math.sin(angle) * rad
+    );
+    blob.scale.set(1.0, 1.32, 1.0);
+    blob.rotation.set((i % 3) * 0.2, angle, 0.1);
+    blob.castShadow = true;
+    blob.receiveShadow = true;
+    group.add(blob);
+  }
+  return group;
+}
+
+export function createAutoRickshaw() {
+  const g = new THREE.Group();
+  const blackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5 });
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.85 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.2, metalness: 0.3 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+
+  const lower = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.54, 2.45), yellowMat);
+  lower.position.set(0, 0.52, 0);
+  lower.castShadow = true;
+  g.add(lower);
+
+  const upper = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.48, 1.6), blackMat);
+  upper.position.set(0, 1.0, -0.36);
+  upper.castShadow = true;
+  g.add(upper);
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.26, 2.2), roofMat);
+  roof.position.set(0, 1.62, -0.05);
+  roof.castShadow = true;
+  g.add(roof);
+
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.54, 0.08), glassMat);
+  glass.position.set(0, 1.24, 1.05);
+  glass.rotation.x = -0.18;
+  g.add(glass);
+
+  for (const sx of [-0.62, 0.62]) {
+    const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.74, 0.08), blackMat);
+    p1.position.set(sx, 1.24, 0.98);
+    g.add(p1);
+    const p2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.74, 0.08), blackMat);
+    p2.position.set(sx, 1.24, -1.08);
+    g.add(p2);
+  }
+
+  const light = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfde047, emissiveIntensity: 0.3 })
+  );
+  light.rotation.x = Math.PI / 2;
+  light.position.set(0, 0.7, 1.23);
+  g.add(light);
+
+  for (const [wx, wy, wz] of [[0, 0.24, 1.0], [-0.66, 0.24, -0.8], [0.66, 0.24, -0.8]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.16, 12), tireMat);
+    w.rotation.z = Math.PI / 2;
+    w.position.set(wx, wy, wz);
+    g.add(w);
+  }
+  return g;
+}
+
+function createScooter(colorHex = 0x94a3b8) {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4, metalness: 0.2 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 1.5), bodyMat);
+  body.position.set(0, 0.56, 0);
+  body.castShadow = true;
+  g.add(body);
+
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.74), darkMat);
+  seat.position.set(0, 0.88, -0.2);
+  g.add(seat);
+
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.64, 0.18), bodyMat);
+  stem.position.set(0, 0.94, 0.6);
+  stem.rotation.x = -0.2;
+  g.add(stem);
+
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.08, 0.1), darkMat);
+  bar.position.set(0, 1.22, 0.54);
+  g.add(bar);
+
+  for (const wz of [-0.54, 0.56]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 10), darkMat);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(0, 0.22, wz);
+    g.add(wheel);
+  }
+  return g;
+}
+
+// =========================================================================
+// 1. REAL BRIMS ROUNDABOUT FOUNTAIN
+// =========================================================================
+export function createBrimsFountain(radius = 5.4) {
+  const r = Math.max(3.8, Math.min(7.2, radius));
+  const group = new THREE.Group();
+
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5c5046, roughness: 0.88 });
+  const tileMat = new THREE.MeshStandardMaterial({ map: createFountainTileTexture(), roughness: 0.36 });
+  const mosaicCapMat = new THREE.MeshStandardMaterial({
+    map: createFountainTileTexture(),
+    color: 0xdbeafe,
+    roughness: 0.32,
+  });
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    roughness: 0.16,
+    metalness: 0.15,
+    transparent: true,
+    opacity: 0.82,
+  });
+  const monolithMat = new THREE.MeshStandardMaterial({
+    map: createFlutedStoneTexture(),
+    roughness: 0.72,
+  });
+
+  const outerCurb = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.14, 0.54, 40), stoneMat);
+  outerCurb.position.y = 0.27;
+  outerCurb.castShadow = true;
+  outerCurb.receiveShadow = true;
+  group.add(outerCurb);
+
+  const planterSoil = new THREE.Mesh(
+    new THREE.CylinderGeometry(r - 0.16, r - 0.16, 0.55, 40),
+    new THREE.MeshStandardMaterial({ color: 0x4d8b31, roughness: 0.92 })
+  );
+  planterSoil.position.y = 0.28;
+  group.add(planterSoil);
+
+  const shrubMats = [
+    new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.88 }),
+  ];
+  const shrubCount = Math.floor(r * 5);
+  for (let i = 0; i < shrubCount; i++) {
+    const a = (i / shrubCount) * Math.PI * 2;
+    const sr = r - 0.52;
+    const bush = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.32 + (i % 3) * 0.06, 0),
+      shrubMats[i % 2]
+    );
+    bush.position.set(Math.cos(a) * sr, 0.64, Math.sin(a) * sr);
+    bush.scale.set(1.25, 0.55, 1.25);
+    bush.castShadow = true;
+    group.add(bush);
+  }
+
+  const basinR = r - 0.98;
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(basinR, basinR, 0.58, 36), waterMat);
+  water.position.y = 0.3;
+  group.add(water);
+
+  const tiers = [
+    { rad: basinR * 0.9, h: 0.24, y: 0.65 },
+    { rad: basinR * 0.74, h: 0.24, y: 0.89 },
+    { rad: basinR * 0.58, h: 0.24, y: 1.13 },
+  ];
+  for (const t of tiers) {
+    const step = new THREE.Mesh(new THREE.CylinderGeometry(t.rad, t.rad + 0.06, t.h, 36), tileMat);
+    step.position.y = t.y;
+    step.castShadow = true;
+    step.receiveShadow = true;
+    group.add(step);
+  }
+
+  // Three iconic fluted slanted monolith drums with bright blue mosaic tops
+  const tallCyl = createSlantedCylinder(0.84, 3.45, -0.34, -0.16, monolithMat, mosaicCapMat);
+  tallCyl.position.set(-0.38, 1.12, -0.45);
+  group.add(tallCyl);
+
+  const midCyl = createSlantedCylinder(0.92, 2.25, 0.38, 0.14, monolithMat, mosaicCapMat);
+  midCyl.position.set(0.42, 1.12, 0.24);
+  group.add(midCyl);
+
+  const lowCyl = createSlantedCylinder(0.82, 1.05, 0.24, -0.22, monolithMat, mosaicCapMat);
+  lowCyl.position.set(-0.08, 1.12, 0.58);
+  group.add(lowCyl);
+
+  return group;
+}
+
+// =========================================================================
+// 2. REAL BRIMS MAIN ENTRANCE PORTAL
+// =========================================================================
+export function createBrimsEntrance() {
+  const group = new THREE.Group();
+
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f0eb, roughness: 0.8 });
+  const greenBandMat = new THREE.MeshStandardMaterial({ color: 0x457d4a, roughness: 0.82 });
+  const stepMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.85 });
+  const stepNosingMat = new THREE.MeshStandardMaterial({ color: 0x646b75, roughness: 0.7 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x3f464e, metalness: 0.6, roughness: 0.45 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4a038, metalness: 0.55, roughness: 0.32 });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: createCorrugatedTexture('#d4d2c9', '#9a988f', 4, 3),
+    roughness: 0.52,
+    metalness: 0.15,
+    side: THREE.DoubleSide,
+  });
+
+  // 16 wide dark granite steps with crisp lighter tread nosings
+  const stepCount = 16;
+  const totalRise = 2.45;
+  const totalRun = 5.2;
+  const stairW = 13.6;
+  for (let i = 0; i < stepCount; i++) {
+    const h = (totalRise / stepCount) * (i + 1);
+    const d = totalRun / stepCount;
+    const zPos = totalRun - i * d;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(stairW, h, d + 0.04), stepMat);
+    step.position.set(0, h / 2, zPos);
+    step.castShadow = true;
+    step.receiveShadow = true;
+    group.add(step);
+
+    const nosing = new THREE.Mesh(new THREE.BoxGeometry(stairW, 0.03, 0.06), stepNosingMat);
+    nosing.position.set(0, h + 0.005, zPos + d * 0.46);
+    group.add(nosing);
+  }
+
+  // Top stone landing & dark granite memorial wall ("स्वप्न साकारत आहे...")
+  const landing = new THREE.Mesh(new THREE.BoxGeometry(14.0, totalRise, 2.2), stepMat);
+  landing.position.set(0, totalRise / 2, -0.8);
+  landing.receiveShadow = true;
+  group.add(landing);
+
+  const memorialWall = new THREE.Mesh(
+    new THREE.BoxGeometry(13.8, 4.6, 0.36),
+    new THREE.MeshStandardMaterial({ map: createMemorialWallTexture(), roughness: 0.55 })
+  );
+  memorialWall.position.set(0, totalRise + 2.3, -1.65);
+  group.add(memorialWall);
+
+  // Golden seated founder statue on stone pedestal at top center of stairs
+  const pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), stepMat);
+  pedestal.position.set(0, totalRise + 0.475, 0.15);
+  pedestal.castShadow = true;
+  group.add(pedestal);
+  const statueBase = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.24, 0.68), goldMat);
+  statueBase.position.set(0, totalRise + 1.07, 0.15);
+  group.add(statueBase);
+  const statueTorso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.34), goldMat);
+  statueTorso.position.set(0, totalRise + 1.46, 0.14);
+  statueTorso.castShadow = true;
+  group.add(statueTorso);
+  const statueHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), goldMat);
+  statueHead.position.set(0, totalRise + 1.9, 0.16);
+  group.add(statueHead);
+
+  // Portico Main Piers
+  for (const sx of [-7.4, 7.4]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(1.4, 11.4, 3.6), whiteMat);
+    pier.position.set(sx, 5.7, -0.2);
+    pier.castShadow = true;
+    pier.receiveShadow = true;
+    group.add(pier);
+  }
+
+  // Lower English Sign Beam (full-width crisp readable lettering)
+  const engTex = createBannerTexture({
+    width: 1024,
+    height: 160,
+    bg: '#f2f1ed',
+    lines: [
+      {
+        text: "DR. V.N. BEDEKAR INSTITUTE OF MANAGEMENT STUDIES, THANE.",
+        color: '#1b4378',
+        font: 'bold 28px system-ui, sans-serif',
+        y: 62,
+      },
+      {
+        text: 'ISO 9001:2015',
+        color: '#1e293b',
+        font: 'bold 24px system-ui, sans-serif',
+        y: 118,
+      },
+    ],
+  });
+  const lowerBeam = new THREE.Mesh(new THREE.BoxGeometry(15.8, 1.45, 2.2), whiteMat);
+  lowerBeam.position.set(0, 7.1, 0.5);
+  lowerBeam.castShadow = true;
+  group.add(lowerBeam);
+
+  const engSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(15.2, 1.32),
+    new THREE.MeshStandardMaterial({ map: engTex, roughness: 0.68 })
+  );
+  engSign.position.set(0, 7.1, 1.62);
+  group.add(engSign);
+
+  // Open Upper Gallery with green balcony spandrel & columns
+  const galleryCeiling = new THREE.Mesh(new THREE.BoxGeometry(14.0, 0.35, 3.0), whiteMat);
+  galleryCeiling.position.set(0, 10.1, -0.2);
+  group.add(galleryCeiling);
+
+  const greenSpandrel = new THREE.Mesh(new THREE.BoxGeometry(13.6, 0.95, 0.38), greenBandMat);
+  greenSpandrel.position.set(0, 8.35, 0.92);
+  greenSpandrel.castShadow = true;
+  group.add(greenSpandrel);
+
+  for (const cx of [-4.2, -1.4, 1.4, 4.2]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.4, 0.42), whiteMat);
+    col.position.set(cx, 9.0, 0.92);
+    group.add(col);
+  }
+
+  // Upper Marathi Sign Beam
+  const marathiTex = createBannerTexture({
+    width: 1024,
+    height: 160,
+    bg: '#f3f2ee',
+    lines: [
+      {
+        text: 'वि.प्र.मं. चे डॉ. वा. ना. बेडेकर व्यवस्थापन संस्था, ठाणे',
+        color: '#1b4378',
+        font: 'bold 34px system-ui, sans-serif',
+        y: 66,
+      },
+      {
+        text: 'आय. एस. ओ. ९००१ : २०१५',
+        color: '#334155',
+        font: 'bold 20px system-ui, sans-serif',
+        y: 120,
+      },
+    ],
+  });
+  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(16.0, 1.5, 2.0), whiteMat);
+  topBeam.position.set(0, 10.75, 0.55);
+  topBeam.castShadow = true;
+  group.add(topBeam);
+
+  const marathiSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(15.4, 1.38),
+    new THREE.MeshStandardMaterial({ map: marathiTex, roughness: 0.68 })
+  );
+  marathiSign.position.set(0, 10.75, 1.57);
+  group.add(marathiSign);
+
+  // Elevated Curved Steel-Truss Barrel Canopy ABOVE the upper beam (matching ref.png!)
+  const canopyCenterY = 2.6;
+  const archRadius = 11.4;
+  const archArc = 1.36;
+  const canopyDepth = 5.6;
+
+  // Vertical steel support struts connecting topBeam to canopy arch
+  for (const sx of [-7.4, -4.4, 0, 4.4, 7.4]) {
+    const theta = Math.asin(Math.max(-0.95, Math.min(0.95, sx / archRadius)));
+    const archY = canopyCenterY + archRadius * Math.cos(theta);
+    const strutH = Math.max(0.4, archY - 11.45);
+    for (const sz of [-1.2, 1.2]) {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, strutH, 8), steelMat);
+      strut.position.set(sx, 11.45 + strutH / 2, sz);
+      group.add(strut);
+    }
+  }
+
+  // Curved steel arch truss ribs underneath the barrel roof
+  for (const rz of [-2.2, -0.75, 0.75, 2.2]) {
+    const rib = new THREE.Mesh(
+      new THREE.TorusGeometry(archRadius - 0.14, 0.075, 6, 32, archArc),
+      steelMat
+    );
+    rib.position.set(0, canopyCenterY, rz);
+    rib.rotation.z = Math.PI / 2 - archArc / 2;
+    group.add(rib);
+  }
+
+  const canopyGeo = new THREE.CylinderGeometry(
+    archRadius,
+    archRadius,
+    canopyDepth,
+    28,
+    1,
+    true,
+    -archArc / 2,
+    archArc
+  );
+  canopyGeo.rotateX(-Math.PI / 2);
+  const canopy = new THREE.Mesh(canopyGeo, roofMat);
+  canopy.position.set(0, canopyCenterY, 0.0);
+  canopy.castShadow = true;
+  group.add(canopy);
+
+  // Left-Side 2-Story Open Skybridge / Walkway Gallery (matching left of ref.png)
+  for (const wx of [-10.6, -13.4, -16.2]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.48, 7.6, 0.48), whiteMat);
+    col.position.set(wx, 3.8, 1.2);
+    col.castShadow = true;
+    group.add(col);
+  }
+  for (const gy of [3.9, 7.0]) {
+    const spandrel = new THREE.Mesh(new THREE.BoxGeometry(8.8, 1.05, 0.36), greenBandMat);
+    spandrel.position.set(-12.4, gy, 1.2);
+    spandrel.castShadow = true;
+    group.add(spandrel);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.25, 3.2), whiteMat);
+    slab.position.set(-12.4, gy - 0.52, -0.2);
+    group.add(slab);
+  }
+
+  // Tall Lush Ashoka Trees flanking the portico
+  const leftAshoka = createAshokaTree(10.8);
+  leftAshoka.position.set(-8.6, 0, 3.7);
+  group.add(leftAshoka);
+
+  const rightAshoka = createAshokaTree(9.4);
+  rightAshoka.position.set(8.6, 0, 3.7);
+  group.add(rightAshoka);
+
+  // Left-courtyard curved green mesh planter + NCC / Noticeboards
+  const leftGardenFence = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.4, 2.4, 0.9, 18, 1, true, 0, Math.PI * 0.9),
+    new THREE.MeshStandardMaterial({ color: 0x2e6b34, roughness: 0.85, side: THREE.DoubleSide })
+  );
+  leftGardenFence.position.set(-10.8, 0.45, 5.2);
+  leftGardenFence.rotation.y = Math.PI * 0.55;
+  group.add(leftGardenFence);
+
+  const totemMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+  const redBoard = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 });
+  const blueBoard = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7 });
+  const greenBoard = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.7 });
+
+  for (const [sx, sz, b1, b2] of [
+    [-11.8, 5.2, greenBoard, totemMat],
+    [-9.5, 5.2, blueBoard, redBoard],
+    [7.8, 5.2, blueBoard, redBoard],
+  ]) {
+    const totem = new THREE.Group();
+    totem.position.set(sx, 0, sz);
+    for (const px of [-0.55, 0.55]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8), totemMat);
+      post.position.set(px, 1.1, 0);
+      totem.add(post);
+    }
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.65, 0.12, 16, 1, false, 0, Math.PI),
+      totemMat
+    );
+    cap.rotation.z = Math.PI / 2;
+    cap.rotation.y = Math.PI / 2;
+    cap.position.set(0, 2.0, 0);
+    totem.add(cap);
+
+    const sign1 = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.34, 0.1), b1);
+    sign1.position.set(0, 1.6, 0.04);
+    totem.add(sign1);
+    const sign2 = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.34, 0.1), b2);
+    sign2.position.set(0, 1.15, 0.04);
+    totem.add(sign2);
+    group.add(totem);
+  }
+
+  // Subtle architectural foyer & step light (lights up statue & memorial wall nicely at Evening!)
+  const foyerLight = new THREE.PointLight(0xffe4b5, 2.2, 18, 1.6);
+  foyerLight.position.set(0, 6.2, 0.8);
+  group.add(foyerLight);
+
+  return group;
+}
+
+export function createPolytechnicFrontage(length, height) {
+  const group = new THREE.Group();
+  const colliderBoxes = [];
+  const frontLights = [];
+
+  const creamMat = new THREE.MeshStandardMaterial({ color: 0xf2efe2, roughness: 0.8 });
+  const warmWallMat = new THREE.MeshStandardMaterial({ color: 0xe6e1d0, roughness: 0.86 });
+  const darkRecessMat = new THREE.MeshStandardMaterial({ color: 0x2a312d, roughness: 0.88 });
+  const glassBayMat = new THREE.MeshStandardMaterial({
+    color: 0x2c3a38,
+    emissive: new THREE.Color(0xffd68a),
+    emissiveIntensity: 0.0,
+    roughness: 0.24,
+    metalness: 0.2,
+  });
+  const brickPlanterMat = new THREE.MeshStandardMaterial({ color: 0x8f4d3b, roughness: 0.9 });
+  const shrubMat = new THREE.MeshStandardMaterial({ color: 0x427c35, roughness: 0.88 });
+  const flowerMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.45 });
+  const soffitBulbMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8e7,
+    emissive: new THREE.Color(0xffe0a3),
+    emissiveIntensity: 0.15,
+    roughness: 0.35,
+  });
+
+  const fasciaWidth = Math.max(20, length - 0.8);
+  const topY = Math.max(9.8, height);
+
+  // --- 3 Cantilevered Cream-Ivory Parapet Bands (Ground Canopy, 1st Floor, 2nd Floor Roof) ---
+  const groundBand = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth, 0.92, 1.45),
+    creamMat
+  );
+  groundBand.position.set(0, 3.15, 0.68);
+  groundBand.castShadow = true;
+  groundBand.receiveShadow = true;
+  group.add(groundBand);
+
+  const midBand = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth, 1.12, 1.32),
+    creamMat
+  );
+  midBand.position.set(0, 6.75, 0.62);
+  midBand.castShadow = true;
+  midBand.receiveShadow = true;
+  group.add(midBand);
+
+  const topBand = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth, 1.32, 1.32),
+    creamMat
+  );
+  topBand.position.set(0, topY - 0.18, 0.62);
+  topBand.castShadow = true;
+  topBand.receiveShadow = true;
+  group.add(topBand);
+
+  // Top Signboard: "वि.प्र.मं. चे तंत्रनिकेतन ठाणे. V.P.M.'s POLYTECHNIC THANE"
+  const topSignTex = createBannerTexture({
+    width: 2048,
+    height: 160,
+    bg: '#f2efe2',
+    lines: [
+      {
+        text: "वि.प्र.मं. चे तंत्रनिकेतन ठाणे.   V.P.M.'s POLYTECHNIC THANE",
+        color: '#1e293b',
+        font: 'bold 54px system-ui, sans-serif',
+        y: 82,
+      },
+    ],
+  });
+  const topSignMat = new THREE.MeshStandardMaterial({
+    map: topSignTex,
+    emissive: new THREE.Color(0xfff1d6),
+    emissiveMap: topSignTex,
+    emissiveIntensity: 0.0,
+    roughness: 0.7,
+  });
+  const topSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(fasciaWidth * 0.92, 1.12),
+    topSignMat
+  );
+  topSign.position.set(0, topY - 0.18, 1.3);
+  group.add(topSign);
+
+  // Ground Canopy Signboard on left side: "वि.प्र.मं. चे माहिती तंत्रज्ञान केंद्र / V.P.M's I.T. CENTRE"
+  const itSignTex = createBannerTexture({
+    width: 1024,
+    height: 160,
+    bg: '#f2efe2',
+    lines: [
+      {
+        text: 'वि.प्र.मं. चे माहिती तंत्रज्ञान केंद्र',
+        color: '#1e293b',
+        font: 'bold 40px system-ui, sans-serif',
+        y: 52,
+      },
+      {
+        text: "V. P. M's I. T. CENTRE",
+        color: '#1e293b',
+        font: 'bold 42px system-ui, sans-serif',
+        y: 114,
+      },
+    ],
+  });
+  const itSignMat = new THREE.MeshStandardMaterial({
+    map: itSignTex,
+    emissive: new THREE.Color(0xfff1d6),
+    emissiveMap: itSignTex,
+    emissiveIntensity: 0.0,
+    roughness: 0.7,
+  });
+  const itSign = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 0.82), itSignMat);
+  itSign.position.set(-fasciaWidth * 0.22, 3.15, 1.42);
+  group.add(itSign);
+
+  // Recessed gallery shadows & slender vertical structural columns on 1st & 2nd floors
+  const colSpacing = 5.2;
+  const colCount = Math.max(4, Math.floor((fasciaWidth - 2) / colSpacing));
+  for (let i = 0; i <= colCount; i++) {
+    const cx = -fasciaWidth / 2 + 1.0 + (i / colCount) * (fasciaWidth - 2.0);
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.34, topY - 0.6, 0.36), warmWallMat);
+    col.position.set(cx, (topY - 0.6) / 2, 0.45);
+    col.castShadow = true;
+    group.add(col);
+  }
+
+  for (const bandY of [4.95, 8.45]) {
+    const galleryRecess = new THREE.Mesh(
+      new THREE.BoxGeometry(fasciaWidth - 0.6, 2.35, 0.22),
+      glassBayMat
+    );
+    galleryRecess.position.set(0, bandY, 0.14);
+    group.add(galleryRecess);
+  }
+
+  // Ground Entrance Portal Framing (centered at x=0, matching doorway width=3.8m)
+  const doorFrameTop = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.22, 0.45), darkRecessMat);
+  doorFrameTop.position.set(0, 2.65, 0.25);
+  group.add(doorFrameTop);
+
+  const proppedDoor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.45, 0.08), creamMat);
+  proppedDoor.position.set(2.35, 1.25, 0.38);
+  proppedDoor.castShadow = true;
+  group.add(proppedDoor);
+
+  // Ground Floor Noticeboards flanking the doorway
+  const noticeBlue = createBannerTexture({
+    width: 512,
+    height: 256,
+    bg: '#1d4ed8',
+    border: '#cbd5e1',
+    lines: [
+      { text: 'NOTICE BOARD', color: '#ffffff', font: 'bold 34px system-ui, sans-serif', y: 72 },
+      { text: 'TIMETABLE · LABS · EVENTS', color: '#dbeafe', font: 'bold 22px system-ui, sans-serif', y: 150 },
+    ],
+  });
+  const nb1 = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 1.05),
+    new THREE.MeshStandardMaterial({ map: noticeBlue, roughness: 0.65 })
+  );
+  nb1.position.set(-6.2, 1.65, 0.28);
+  group.add(nb1);
+
+  const nb2 = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.8, 1.05),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 })
+  );
+  nb2.position.set(5.6, 1.65, 0.28);
+  group.add(nb2);
+
+  // Brick/terracotta flowerbed planters lined along the front base (leaving doorway clear!)
+  for (const [px, pw] of [
+    [-fasciaWidth * 0.36, 4.4],
+    [-fasciaWidth * 0.17, 3.6],
+    [fasciaWidth * 0.17, 3.6],
+    [fasciaWidth * 0.36, 4.4],
+  ]) {
+    const planter = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.42, 0.85), brickPlanterMat);
+    planter.position.set(px, 0.21, 0.68);
+    planter.castShadow = true;
+    planter.receiveShadow = true;
+    group.add(planter);
+    colliderBoxes.push({ cx: px, cz: 0.68, hw: pw / 2, hd: 0.46 });
+
+    const shrubCount = Math.max(3, Math.floor(pw / 0.8));
+    for (let s = 0; s < shrubCount; s++) {
+      const sx = px - pw / 2 + 0.45 + (s / Math.max(1, shrubCount - 1)) * (pw - 0.9);
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), shrubMat);
+      bush.position.set(sx, 0.56, 0.68);
+      bush.castShadow = true;
+      group.add(bush);
+      if (s % 2 === 0) {
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), flowerMat);
+        fl.position.set(sx + 0.08, 0.72, 0.82);
+        group.add(fl);
+      }
+    }
+  }
+
+  // Top-right roof floodlight arm (visible in reference photo)
+  const floodArm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.8, 6), metalMat);
+  floodArm.position.set(fasciaWidth * 0.26, topY + 0.8, 0.8);
+  floodArm.rotation.x = 0.55;
+  group.add(floodArm);
+
+  // Warm recessed soffit lights under the Ground & 1st floor overhangs (time-of-day driven!)
+  for (const lx of [-fasciaWidth * 0.3, 0, fasciaWidth * 0.3]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.05, 0.22), soffitBulbMat);
+    strip.position.set(lx, 2.68, 0.95);
+    group.add(strip);
+  }
+
+  const frontWashLight = new THREE.PointLight(0xffcf87, 0, 34, 1.5);
+  frontWashLight.position.set(0, 2.55, 1.8);
+  group.add(frontWashLight);
+  frontLights.push({ light: frontWashLight, maxIntensity: 7.5 });
+
+  function updateLighting(nightFactor, lampColor) {
+    const glow = Math.max(0, Math.min(1, nightFactor));
+    glassBayMat.emissive.copy(lampColor);
+    glassBayMat.emissiveIntensity = glow * 0.45;
+    soffitBulbMat.emissive.copy(lampColor);
+    soffitBulbMat.emissiveIntensity = 0.15 + glow * 1.8;
+    topSignMat.emissive.copy(lampColor);
+    topSignMat.emissiveIntensity = glow * 0.28;
+    itSignMat.emissive.copy(lampColor);
+    itSignMat.emissiveIntensity = glow * 0.28;
+    for (const { light, maxIntensity } of frontLights) {
+      light.color.copy(lampColor);
+      light.intensity = glow * maxIntensity;
+    }
+  }
+
+  return { group, colliderBoxes, updateLighting };
+}
+
+// =========================================================================
+// 3. REAL GATE 1 STRUCTURE (Wide 24m Road-Edge Gate, No Bridge)
+// Outer walls attach at leftWallX (-12.0) & rightWallX (+12.0).
+// Internal driveway canal-hiding walls attach cleanly at leftDrivewayX (-4.6) & rightDrivewayX (+4.6).
+// =========================================================================
+export function createGate1() {
+  const group = new THREE.Group();
+  const colliderBoxes = [];
+  const leftWallX = -12.0;
+  const rightWallX = 12.0;
+  const leftDrivewayX = -4.6;
+  const rightDrivewayX = 4.6;
+
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x7b756b, roughness: 0.9 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.85 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x22262c, metalness: 0.55, roughness: 0.5 });
+  const tarpMat = new THREE.MeshStandardMaterial({ color: 0x1d5ec4, roughness: 0.72, side: THREE.DoubleSide });
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.85 });
+
+  const apron = new THREE.Mesh(
+    new THREE.BoxGeometry(25, 0.09, 10),
+    new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.92 })
+  );
+  apron.position.set(0, 0.045, -0.5);
+  apron.receiveShadow = true;
+  group.add(apron);
+
+  const pillarSpecs = [
+    { x: leftWallX, h: 3.6, w: 1.05 },
+    { x: leftDrivewayX, h: 4.4, w: 1.1 },
+    { x: rightDrivewayX, h: 4.4, w: 1.1 },
+    { x: rightWallX, h: 4.4, w: 1.1 },
+  ];
+  for (const p of pillarSpecs) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.w), pillarMat);
+    pillar.position.set(p.x, p.h / 2, 0);
+    pillar.castShadow = true;
+    pillar.receiveShadow = true;
+    group.add(pillar);
+
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.25, 0.24, p.w + 0.25), capMat);
+    cap.position.set(p.x, p.h + 0.12, 0);
+    cap.castShadow = true;
+    group.add(cap);
+
+    colliderBoxes.push({ cx: p.x, cz: 0, hw: p.w * 0.55, hd: p.w * 0.55 });
+  }
+
+  function makeBarredGate(width, height) {
+    const g = new THREE.Group();
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, 0.09), ironMat);
+    topBar.position.y = height;
+    g.add(topBar);
+    const midBar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.1, 0.09), ironMat);
+    midBar.position.y = height * 0.52;
+    g.add(midBar);
+    const botBar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, 0.09), ironMat);
+    botBar.position.y = 0.18;
+    g.add(botBar);
+
+    const bars = Math.max(5, Math.floor(width / 0.34));
+    for (let i = 0; i <= bars; i++) {
+      const bx = -width / 2 + (i / bars) * width;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.055, height, 0.055), ironMat);
+      bar.position.set(bx, height / 2, 0);
+      bar.castShadow = true;
+      g.add(bar);
+    }
+    return g;
+  }
+
+  // Open central iron gate leaves tucked neatly against the inside of the driveway corridor walls
+  const leftGate = makeBarredGate(4.0, 2.45);
+  leftGate.position.set(leftDrivewayX + 0.45, 0, -2.5);
+  leftGate.rotation.y = Math.PI / 2 - 0.06;
+  group.add(leftGate);
+
+  const rightGate = makeBarredGate(4.0, 2.45);
+  rightGate.position.set(rightDrivewayX - 0.45, 0, -2.5);
+  rightGate.rotation.y = -Math.PI / 2 + 0.06;
+  group.add(rightGate);
+
+  const noticeTex = createBannerTexture({
+    bg: '#f8fafc',
+    border: '#b91c1c',
+    lines: [
+      { text: 'NO PARKING IN FRONT OF GATE', color: '#b91c1c', font: 'bold 28px system-ui, sans-serif', y: 74 },
+      { text: 'STUDENTS MUST CARRY COLLEGE ID', color: '#1e293b', font: 'bold 22px system-ui, sans-serif', y: 128 },
+    ],
+  });
+  const noticeBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(2.0, 0.9, 0.08),
+    new THREE.MeshStandardMaterial({ map: noticeTex, roughness: 0.7 })
+  );
+  noticeBoard.position.set(leftDrivewayX + 0.45, 1.35, -2.5);
+  noticeBoard.rotation.y = Math.PI / 2 - 0.06;
+  group.add(noticeBoard);
+
+  // Right side pedestrian gate & overhead dark VPM campus signboard arch
+  const rightSpan = rightWallX - rightDrivewayX;
+  const rightCenter = (rightWallX + rightDrivewayX) / 2;
+  const rightSideGate = makeBarredGate(rightSpan - 1.0, 2.45);
+  rightSideGate.position.set(rightCenter, 0, 0);
+  group.add(rightSideGate);
+  colliderBoxes.push({ cx: rightCenter, cz: 0, hw: rightSpan * 0.48, hd: 0.35 });
+
+  const archTex = createBannerTexture({
+    bg: '#1c2430',
+    border: '#64748b',
+    lines: [
+      { text: 'विद्या प्रसारक मंडळ, ठाणे', color: '#f1f5f9', font: 'bold 34px system-ui, sans-serif', y: 70 },
+      { text: 'JNANADWEEPA COLLEGE CAMPUS · GATE 1', color: '#93c5fd', font: 'bold 20px system-ui, sans-serif', y: 132 },
+    ],
+  });
+  const archBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(rightSpan + 0.8, 1.5, 0.35),
+    [
+      ironMat, ironMat, ironMat, ironMat,
+      new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.6 }),
+      new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.6 }),
+    ]
+  );
+  archBoard.position.set(rightCenter, 5.1, 0);
+  archBoard.castShadow = true;
+  group.add(archBoard);
+
+  // Left side barrier + security cabin + blue tarpaulin guard shed (kept strictly left of leftDrivewayX)
+  const leftSpan = leftDrivewayX - leftWallX;
+  const leftCenter = (leftWallX + leftDrivewayX) / 2;
+  const leftBarrier = makeBarredGate(leftSpan - 1.0, 2.45);
+  leftBarrier.position.set(leftCenter, 0, 0);
+  group.add(leftBarrier);
+  colliderBoxes.push({ cx: leftCenter, cz: 0, hw: leftSpan * 0.48, hd: 0.35 });
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.0, 2.8), cabinMat);
+  cabin.position.set(-9.5, 1.5, -1.8);
+  cabin.castShadow = true;
+  group.add(cabin);
+  colliderBoxes.push({ cx: -9.5, cz: -1.8, hw: 1.7, hd: 1.5 });
+
+  const tarp = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.12, 4.8), tarpMat);
+  tarp.position.set(-8.2, 3.4, -2.1);
+  tarp.rotation.z = -0.07;
+  tarp.castShadow = true;
+  group.add(tarp);
+
+  for (const [px, pz] of [[-11.2, -4.3], [-5.2, -4.3], [-5.2, -0.4]]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.45, 6), ironMat);
+    pole.position.set(px, 1.72, pz);
+    group.add(pole);
+  }
+
+  const potMat = new THREE.MeshStandardMaterial({ color: 0xa14d31, roughness: 0.85 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.8 });
+  for (const [px, pz] of [[-7.8, 1.2], [-6.8, 1.35], [-8.8, 1.1]]) {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.56, 8), potMat);
+    pot.position.set(px, 0.28, pz);
+    group.add(pot);
+    const plant = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.45, 7), leafMat);
+    plant.position.set(px, 1.2, pz);
+    group.add(plant);
+  }
+
+  const auto = createAutoRickshaw();
+  auto.position.set(-9.2, 0, 2.5);
+  auto.rotation.y = 1.25;
+  group.add(auto);
+  colliderBoxes.push({ cx: -9.2, cz: 2.5, hw: 1.25, hd: 1.35 });
+
+  return { group, colliderBoxes, leftWallX, rightWallX, leftDrivewayX, rightDrivewayX };
+}
+
+// =========================================================================
+// 4. REAL GATE 2 WALKABLE CYLINDRICAL WAREHOUSE TUNNEL
+// Local z = 0 sits flush with the outer road boundary line.
+// Local -Z extends deep into campus; local -X = North (Left), +X = South (Right).
+// =========================================================================
+export function createGate2({
+  tunnelRadius = 9.0,
+  tunnelLength = 24.5,
+  sideShedWidth = 5.4,
+} = {}) {
+  const group = new THREE.Group();
+  const colliderBoxes = [];
+
+  const R = Math.max(8.4, Math.min(11.2, tunnelRadius));
+  const L = Math.max(22.0, Math.min(31.0, tunnelLength));
+  const eaveHeight = 2.45;
+  const sideWallThick = 1.1;
+
+  const leftWallX = -(R + 0.3);
+  const rightWallX = R + sideShedWidth;
+
+  const metalMat = new THREE.MeshStandardMaterial({
+    map: createCorrugatedTexture('#8d908a', '#575b56', 5, 7),
+    roughness: 0.56,
+    metalness: 0.36,
+    side: THREE.DoubleSide,
+  });
+  const ribMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.45 });
+  const sideWallMat = new THREE.MeshStandardMaterial({ color: 0xd9ceba, roughness: 0.88 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x8e959e, roughness: 0.92 });
+  const gateGoldMat = new THREE.MeshStandardMaterial({ color: 0xa6803c, metalness: 0.48, roughness: 0.48 });
+
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(R * 2 + 1.4, 0.14, L + 16), floorMat);
+  floor.position.set(0, 0.07, -L / 2 - 4.0);
+  floor.receiveShadow = true;
+  group.add(floor);
+
+  const archGeo = new THREE.CylinderGeometry(
+    R,
+    R,
+    L,
+    44,
+    1,
+    true,
+    -Math.PI / 2,
+    Math.PI
+  );
+  archGeo.rotateX(-Math.PI / 2);
+  const archMesh = new THREE.Mesh(archGeo, metalMat);
+  archMesh.position.set(0, eaveHeight, -L / 2);
+  archMesh.castShadow = true;
+  archMesh.receiveShadow = true;
+  group.add(archMesh);
+
+  const ribCount = Math.max(6, Math.round(L / 3.5));
+  for (let i = 0; i <= ribCount; i++) {
+    const rz = -0.35 - (i / ribCount) * (L - 0.7);
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(R - 0.16, 0.14, 8, 40, Math.PI), ribMat);
+    rib.position.set(0, eaveHeight, rz);
+    group.add(rib);
+  }
+
+  for (const sx of [-(R - sideWallThick * 0.45), R - sideWallThick * 0.45]) {
+    const sideWall = new THREE.Mesh(
+      new THREE.BoxGeometry(sideWallThick, eaveHeight + 1.0, L),
+      sideWallMat
+    );
+    sideWall.position.set(sx, (eaveHeight + 1.0) / 2, -L / 2);
+    sideWall.castShadow = true;
+    sideWall.receiveShadow = true;
+    group.add(sideWall);
+    colliderBoxes.push({ cx: sx, cz: -L / 2, hw: sideWallThick * 0.65, hd: L / 2 });
+  }
+
+  // Adjoining smaller curved corrugated shed / kiosk on the south (right) side
+  const shedR = sideShedWidth * 0.56;
+  const shedLen = L * 0.84;
+  const shedCenterX = R + sideShedWidth * 0.48;
+
+  const sideShedGeo = new THREE.CylinderGeometry(
+    shedR,
+    shedR,
+    shedLen,
+    24,
+    1,
+    true,
+    -Math.PI / 2,
+    Math.PI
+  );
+  sideShedGeo.rotateX(-Math.PI / 2);
+  const sideShed = new THREE.Mesh(sideShedGeo, metalMat);
+  sideShed.position.set(shedCenterX, eaveHeight * 0.85, -shedLen / 2 - 0.4);
+  sideShed.castShadow = true;
+  group.add(sideShed);
+
+  const kioskWall = new THREE.Mesh(
+    new THREE.BoxGeometry(sideShedWidth, eaveHeight + 1.15, shedLen),
+    sideWallMat
+  );
+  kioskWall.position.set(shedCenterX, (eaveHeight + 1.15) / 2, -shedLen / 2 - 0.4);
+  kioskWall.castShadow = true;
+  kioskWall.receiveShadow = true;
+  group.add(kioskWall);
+  colliderBoxes.push({
+    cx: shedCenterX,
+    cz: -shedLen / 2 - 0.4,
+    hw: sideShedWidth * 0.52,
+    hd: shedLen * 0.52,
+  });
+
+  const bannerW = Math.min(9.2, R * 1.02);
+  const topBannerTex = createBannerTexture({
+    bg: '#d9d8d2',
+    border: '#334155',
+    lines: [
+      { text: 'B. N. BANDODKAR COLLEGE', color: '#1e293b', font: 'bold 24px system-ui, sans-serif', y: 48 },
+      { text: 'B.Sc. HOSPITALITY STUDIES', color: '#0f172a', font: 'bold 34px system-ui, sans-serif', y: 118 },
+    ],
+  });
+  const topBanner = new THREE.Mesh(
+    new THREE.BoxGeometry(bannerW, 2.0, 0.18),
+    new THREE.MeshStandardMaterial({ map: topBannerTex, roughness: 0.7 })
+  );
+  topBanner.position.set(0, eaveHeight + R * 0.62, -0.6);
+  group.add(topBanner);
+
+  const yellowBannerTex = createBannerTexture({
+    bg: '#d4bd58',
+    border: '#7c2d12',
+    lines: [
+      { text: 'VIDYA PRASARAK MANDAL COLLEGE CAMPUS, THANE', color: '#7f1d1d', font: 'bold 18px system-ui, sans-serif', y: 38 },
+      { text: 'Bldg. No. 1 · Digital Curiosity', color: '#1e293b', font: 'bold 30px system-ui, sans-serif', y: 108 },
+      { text: "VPM'S POLYTECHNIC · IT CENTRE", color: '#3f3f46', font: 'bold 18px system-ui, sans-serif', y: 158 },
+    ],
+  });
+  const yellowBanner = new THREE.Mesh(
+    new THREE.BoxGeometry(bannerW + 0.5, 1.95, 0.18),
+    new THREE.MeshStandardMaterial({ map: yellowBannerTex, roughness: 0.7 })
+  );
+  yellowBanner.position.set(0, eaveHeight + R * 0.62 - 2.1, -0.6);
+  group.add(yellowBanner);
+
+  for (const rx of [-bannerW * 0.42, bannerW * 0.42]) {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.8, 6), ribMat);
+    rod.position.set(rx, eaveHeight + R * 0.78, -0.6);
+    group.add(rod);
+  }
+
+  function makeDiagonalGateLeaf(w, h) {
+    const g = new THREE.Group();
+    const frameParts = [
+      [w, 0.14, 0.09, w / 2, h, 0],
+      [w, 0.14, 0.09, w / 2, 0.14, 0],
+      [0.14, h, 0.09, 0.07, h / 2, 0],
+      [0.14, h, 0.09, w - 0.07, h / 2, 0],
+    ];
+    for (const [bw, bh, bd, x, y, z] of frameParts) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), gateGoldMat);
+      m.position.set(x, y, z);
+      g.add(m);
+    }
+    const diagLen = Math.hypot(w, h);
+    const diagAngle = Math.atan2(h, w);
+    for (const sign of [-1, 1]) {
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(diagLen * 0.92, 0.1, 0.07), gateGoldMat);
+      brace.position.set(w / 2, h / 2, 0);
+      brace.rotation.z = sign * diagAngle;
+      g.add(brace);
+    }
+    for (const shift of [-w * 0.22, w * 0.22]) {
+      const sub = new THREE.Mesh(new THREE.BoxGeometry(diagLen * 0.55, 0.07, 0.06), gateGoldMat);
+      sub.position.set(w / 2 + shift, h / 2, 0);
+      sub.rotation.z = diagAngle;
+      g.add(sub);
+    }
+    return g;
+  }
+
+  const gateLeafW = Math.min(5.8, R * 0.65);
+  const leftLeaf = makeDiagonalGateLeaf(gateLeafW, 3.15);
+  leftLeaf.position.set(-(R - 1.3), 0, -1.1);
+  leftLeaf.rotation.y = Math.PI / 2 - 0.1;
+  group.add(leftLeaf);
+
+  const rightLeaf = makeDiagonalGateLeaf(gateLeafW, 3.15);
+  rightLeaf.position.set(R - 1.3, 0, -1.1);
+  rightLeaf.rotation.y = Math.PI / 2 + 0.1;
+  group.add(rightLeaf);
+
+  const tubeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xfef3c7,
+    emissiveIntensity: 0.95,
+  });
+  for (let lz = -3.2; lz >= -L + 3.0; lz -= 4.8) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 0.24), tubeMat);
+    lamp.position.set(0, eaveHeight + R - 0.7, lz);
+    group.add(lamp);
+  }
+
+  const scooterColors = [0x475569, 0xe2e8f0, 0x991b1b, 0x1e3a8a];
+  scooterColors.forEach((col, i) => {
+    const sc = createScooter(col);
+    sc.position.set(-(R * 0.75) + i * 1.45, 0, 2.0);
+    sc.rotation.y = 0.3 - i * 0.12;
+    group.add(sc);
+  });
+
+  const auto = createAutoRickshaw();
+  auto.position.set(R * 0.68, 0, 2.4);
+  auto.rotation.y = -0.95;
+  group.add(auto);
+  colliderBoxes.push({ cx: R * 0.68, cz: 2.4, hw: 1.2, hd: 1.35 });
+
+  return { group, colliderBoxes, leftWallX, rightWallX, tunnelRadius: R, tunnelLength: L };
+}

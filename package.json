@@ -1,0 +1,25 @@
+{
+  "name": "vpm-campus-sim",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:client": "vite",
+    "dev:server": "node server.js",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node server.js",
+    "bots": "node scripts/bots.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "vite": "^8.4.3"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.3"
+  }
+}

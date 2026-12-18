@@ -1,0 +1,669 @@
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>VPM Campus Simulator</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        overscroll-behavior: none;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      input, textarea {
+        -webkit-user-select: text;
+        user-select: text;
+        touch-action: auto;
+      }
+      canvas {
+        display: block;
+        touch-action: none;
+      }
+      #hud {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        background: rgba(15, 23, 42, 0.85);
+        color: #f8fafc;
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 13px;
+        line-height: 1.5;
+        max-width: 340px;
+        pointer-events: none;
+        backdrop-filter: blur(6px);
+      }
+      #badge {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        background: rgba(15, 23, 42, 0.82);
+        color: #f8fafc;
+        padding: 8px 14px;
+        border-radius: 10px;
+        font-size: 12px;
+        backdrop-filter: blur(6px);
+        pointer-events: none;
+      }
+      #controls {
+        position: fixed;
+        bottom: 14px;
+        left: 14px;
+        background: rgba(15, 23, 42, 0.82);
+        color: #e2e8f0;
+        padding: 8px 14px;
+        border-radius: 10px;
+        font-size: 12px;
+        pointer-events: none;
+        backdrop-filter: blur(6px);
+      }
+      #seatHint {
+        position: fixed;
+        bottom: 64px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 8px 14px;
+        border-radius: 8px;
+        background: rgba(15, 23, 42, 0.88);
+        color: #f8fafc;
+        font-size: 13px;
+        pointer-events: none;
+        display: none;
+      }
+      #seatHint.visible { display: block; }
+      #pauseMenu {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: none;
+        place-items: center;
+        background: rgba(2, 6, 23, 0.72);
+        color: #f8fafc;
+        backdrop-filter: blur(7px);
+      }
+      #pauseMenu.visible { display: grid; }
+      #pauseMenu section {
+        min-width: 280px;
+        padding: 28px 32px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 14px;
+        background: rgba(15, 23, 42, 0.96);
+        text-align: center;
+      }
+      #pauseMenu h1 { margin-bottom: 8px; font-size: 24px; }
+      #pauseMenu p { margin: 8px 0 16px; color: #cbd5e1; font-size: 13px; }
+      .pause-actions {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+      }
+      #resumeButton, #editAvatarButton, #mpJoinButton, #mpChatSendBtn {
+        padding: 9px 18px;
+        border: 0;
+        border-radius: 7px;
+        background: #16a34a;
+        color: white;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      #editAvatarButton {
+        background: #334155;
+      }
+      #editAvatarButton:hover {
+        background: #475569;
+      }
+      #mpPanel {
+        position: fixed;
+        top: 52px;
+        right: 12px;
+        width: 210px;
+        background: rgba(15, 23, 42, 0.84);
+        color: #f8fafc;
+        padding: 8px 12px;
+        border-radius: 10px;
+        font-size: 12px;
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        z-index: 10;
+      }
+      .mp-panel-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .mp-status {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-weight: 600;
+      }
+      #mpStatusDot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: #f59e0b;
+        display: inline-block;
+      }
+      #mpStatusDot[data-state='connected'] { background: #22c55e; }
+      #mpStatusDot[data-state='offline'] { background: #ef4444; }
+      #mpToggleRosterBtn {
+        background: rgba(51, 65, 85, 0.75);
+        color: #cbd5e1;
+        border: 0;
+        border-radius: 5px;
+        padding: 2px 7px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      #mpPlayerList {
+        list-style: none;
+        margin-top: 8px;
+        padding-top: 6px;
+        border-top: 1px solid rgba(148, 163, 184, 0.2);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        max-height: 150px;
+        overflow-y: auto;
+      }
+      #mpPlayerList li {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: #e2e8f0;
+      }
+      .mp-player-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+      }
+      .mp-self {
+        color: #86efac;
+        font-weight: 600;
+      }
+      #mpChat {
+        position: fixed;
+        bottom: 14px;
+        right: 14px;
+        width: 320px;
+        background: rgba(15, 23, 42, 0.84);
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 12px;
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        z-index: 10;
+      }
+      #mpChatMessages {
+        max-height: 130px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-bottom: 7px;
+        line-height: 1.35;
+      }
+      .mp-chat-line {
+        word-break: break-word;
+      }
+      .mp-chat-line.system {
+        color: #94a3b8;
+        font-style: italic;
+      }
+      .mp-chat-author {
+        font-weight: 700;
+      }
+      #mpChatForm {
+        display: flex;
+        gap: 6px;
+      }
+      #mpChatInput {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 9px;
+        border-radius: 6px;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        background: rgba(2, 6, 23, 0.65);
+        color: #f8fafc;
+        font: inherit;
+        outline: none;
+      }
+      #mpChatInput:focus {
+        border-color: #38bdf8;
+      }
+      #mpChatSendBtn {
+        padding: 6px 11px;
+        font-size: 12px;
+      }
+      #mpJoinModal {
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        display: none;
+        place-items: center;
+        background: rgba(2, 6, 23, 0.72);
+        color: #f8fafc;
+        backdrop-filter: blur(8px);
+      }
+      #mpJoinModal.visible { display: grid; }
+      #mpJoinForm {
+        width: min(360px, 92vw);
+        padding: 24px 26px;
+        border-radius: 14px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(15, 23, 42, 0.96);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      #mpJoinForm h2 {
+        font-size: 20px;
+      }
+      .mp-subtitle {
+        font-size: 13px;
+        color: #cbd5e1;
+        margin-top: -6px;
+      }
+      .mp-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 13px;
+      }
+      #mpNameInput {
+        padding: 9px 11px;
+        border-radius: 7px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(2, 6, 23, 0.7);
+        color: #f8fafc;
+        font: inherit;
+      }
+      .mp-color-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      #mpColorSwatches {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .mp-swatch {
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+        border: 2px solid transparent;
+        cursor: pointer;
+      }
+      .mp-swatch.active {
+        border-color: #ffffff;
+        transform: scale(1.1);
+      }
+      #mpColorPicker {
+        width: 34px;
+        height: 28px;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+      }
+      body.playing canvas { cursor: none; }
+      kbd {
+        background: #334155;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-family: inherit;
+        color: #fff;
+      }
+
+      /* --- Mobile & Touch Controls --- */
+      #mobileControls {
+        display: none;
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 15;
+      }
+      body.touch-device #mobileControls { display: block; }
+      body.touch-device #controls { display: none; }
+      body.modal-open #mobileControls { display: none; }
+
+      @media (hover: none) and (pointer: coarse), (max-width: 900px) {
+        #mobileControls { display: block; }
+        #controls { display: none; }
+        body.modal-open #mobileControls { display: none; }
+
+        #hud {
+          top: max(8px, env(safe-area-inset-top));
+          left: max(8px, env(safe-area-inset-left));
+          max-width: 48vw;
+          font-size: 11px;
+          padding: 7px 10px;
+          line-height: 1.35;
+        }
+        #badge {
+          top: max(8px, env(safe-area-inset-top));
+          right: max(8px, env(safe-area-inset-right));
+          max-width: 46vw;
+          font-size: 11px;
+          padding: 6px 10px;
+          text-align: right;
+        }
+        #mpPanel {
+          top: calc(max(8px, env(safe-area-inset-top)) + 36px);
+          right: max(8px, env(safe-area-inset-right));
+          width: 175px;
+          font-size: 11px;
+          padding: 6px 10px;
+        }
+        #mpChat {
+          display: none;
+          bottom: calc(max(12px, env(safe-area-inset-bottom)) + 160px);
+          right: max(10px, env(safe-area-inset-right));
+          width: min(300px, calc(100vw - 20px));
+          z-index: 18;
+        }
+        #mpChat.mobile-open {
+          display: block;
+        }
+        #seatHint {
+          bottom: calc(max(16px, env(safe-area-inset-bottom)) + 150px);
+          font-size: 12px;
+          padding: 6px 12px;
+        }
+      }
+
+      #mobileJoystick {
+        position: fixed;
+        bottom: max(22px, env(safe-area-inset-bottom));
+        left: max(20px, env(safe-area-inset-left));
+        width: 128px;
+        height: 128px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.45);
+        border: 2px solid rgba(248, 250, 252, 0.28);
+        backdrop-filter: blur(4px);
+        pointer-events: auto;
+        touch-action: none;
+        display: grid;
+        place-items: center;
+      }
+      #mobileJoystickKnob {
+        width: 54px;
+        height: 54px;
+        border-radius: 999px;
+        background: rgba(248, 250, 252, 0.85);
+        box-shadow: 0 4px 14px rgba(2, 6, 23, 0.45);
+        transform: translate(0px, 0px);
+        pointer-events: none;
+      }
+      #mobileQuickBar {
+        position: fixed;
+        top: calc(max(8px, env(safe-area-inset-top)) + 74px);
+        right: max(8px, env(safe-area-inset-right));
+        max-width: calc(100vw - 16px);
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 6px;
+        pointer-events: none;
+      }
+      .mobile-pill-btn {
+        pointer-events: auto;
+        touch-action: manipulation;
+        background: rgba(15, 23, 42, 0.82);
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.32);
+        border-radius: 999px;
+        padding: 7px 12px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        backdrop-filter: blur(6px);
+        cursor: pointer;
+      }
+      .mobile-pill-btn.active {
+        background: #2563eb;
+        border-color: #93c5fd;
+      }
+      #mobileTeleportDrawer {
+        display: none;
+        position: fixed;
+        top: calc(max(8px, env(safe-area-inset-top)) + 114px);
+        right: max(8px, env(safe-area-inset-right));
+        pointer-events: auto;
+        flex-direction: column;
+        gap: 5px;
+        width: 180px;
+        max-height: 55vh;
+        overflow-y: auto;
+        padding: 8px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.94);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        backdrop-filter: blur(8px);
+        z-index: 19;
+      }
+      #mobileTeleportDrawer.open {
+        display: flex;
+      }
+      .mobile-tp-btn {
+        background: rgba(51, 65, 85, 0.72);
+        color: #f8fafc;
+        border: 0;
+        border-radius: 6px;
+        padding: 7px 10px;
+        font: inherit;
+        font-size: 12px;
+        text-align: left;
+        cursor: pointer;
+      }
+      #mobileActionPad {
+        position: fixed;
+        bottom: max(22px, env(safe-area-inset-bottom));
+        right: max(18px, env(safe-area-inset-right));
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 10px;
+        pointer-events: none;
+      }
+      .mobile-action-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .mobile-action-btn {
+        pointer-events: auto;
+        touch-action: manipulation;
+        width: 58px;
+        height: 58px;
+        border-radius: 999px;
+        border: 2px solid rgba(248, 250, 252, 0.35);
+        background: rgba(15, 23, 42, 0.72);
+        color: #f8fafc;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        backdrop-filter: blur(6px);
+        cursor: pointer;
+      }
+      #mobileJumpBtn {
+        width: 72px;
+        height: 72px;
+        background: rgba(22, 163, 74, 0.85);
+        border-color: rgba(187, 247, 208, 0.75);
+        font-size: 14px;
+      }
+      #mobileSprintBtn.active {
+        background: rgba(37, 99, 235, 0.9);
+        border-color: #bfdbfe;
+      }
+      #mobileSitBtn, #mobileCoffeeBtn {
+        display: none;
+        width: auto;
+        min-width: 74px;
+        padding: 0 14px;
+        height: 44px;
+        background: rgba(217, 119, 6, 0.9);
+        border-color: #fde68a;
+      }
+      #mobileCoffeeBtn {
+        background: rgba(146, 64, 14, 0.92);
+        border-color: #fdba74;
+      }
+      #mobileSitBtn.visible, #mobileCoffeeBtn.visible {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #coffeeToast {
+        position: fixed;
+        top: 64px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 9px 16px;
+        border-radius: 999px;
+        background: rgba(69, 26, 3, 0.92);
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        color: #fef3c7;
+        font-size: 13px;
+        font-weight: 600;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.25s ease;
+        z-index: 25;
+      }
+      #coffeeToast.visible { opacity: 1; }
+    </style>
+  </head>
+  <body>
+    <div id="hud">Click any building to inspect its OSM ID & copy its config snippet.</div>
+    <div id="badge">
+      Jnanadweepa Campus · <span id="timeLabel">Morning</span> · <span id="posLabel">(0, 0)</span>
+    </div>
+    <div id="mpPanel" aria-label="Online players">
+      <div class="mp-panel-header">
+        <div class="mp-status">
+          <span id="mpStatusDot" data-state="connecting"></span>
+          <span id="mpStatusText">Connecting...</span>
+        </div>
+        <button id="mpToggleRosterBtn" type="button">Hide</button>
+      </div>
+      <ul id="mpPlayerList"></ul>
+    </div>
+    <div id="mpChat" aria-label="Campus chat">
+      <div id="mpChatMessages" aria-live="polite"></div>
+      <form id="mpChatForm">
+        <input id="mpChatInput" type="text" maxlength="240" placeholder="Press Enter to chat..." autocomplete="off" />
+        <button id="mpChatSendBtn" type="submit">Send</button>
+      </form>
+    </div>
+    <div id="controls">
+      <kbd>WASD</kbd> Move  · 
+      <kbd>Mouse</kbd> Look  · 
+      <kbd>Scroll</kbd> Zoom  · 
+      <kbd>Shift</kbd> Sprint  · 
+      <kbd>Space</kbd> Jump  · 
+      <kbd>1</kbd> Gate 1  · 
+      <kbd>2</kbd> Gate 2  · 
+      <kbd>3</kbd> Fountain  · 
+      <kbd>4</kbd> Sports Turf  · 
+      <kbd>5</kbd> Polytechnic Ground Floor  · 
+      <kbd>6</kbd> Polytechnic First Floor  · 
+      <kbd>0</kbd> Polytechnic 2nd Floor  · 
+      <kbd>7</kbd> Computer Lab  · 
+      <kbd>8</kbd> Canteen  · 
+      <kbd>9</kbd> Cafe  · 
+      <kbd>F</kbd> Sit/Stand  · 
+      <kbd>E</kbd> Coffee  · 
+      <kbd>V</kbd> Free Cam  · 
+      <kbd>T</kbd> Time  · 
+      <kbd>Enter</kbd> Chat  · 
+      Click scene to capture mouse
+    </div>
+    <div id="coffeeToast" aria-live="polite"></div>
+    <div id="seatHint" aria-live="polite"></div>
+    <div id="mobileControls" aria-label="Touch controls">
+      <div id="mobileJoystick" role="application" aria-label="Movement joystick">
+        <div id="mobileJoystickKnob"></div>
+      </div>
+      <div id="mobileQuickBar">
+        <button id="mobilePlacesBtn" class="mobile-pill-btn" type="button">Places</button>
+        <div id="mobileTeleportDrawer" aria-label="Campus locations"></div>
+        <button id="mobileTimeBtn" class="mobile-pill-btn" type="button">Time</button>
+        <button id="mobileCamBtn" class="mobile-pill-btn" type="button">Free Cam</button>
+        <button id="mobileChatBtn" class="mobile-pill-btn" type="button">Chat</button>
+      </div>
+      <div id="mobileActionPad">
+        <button id="mobileCoffeeBtn" class="mobile-action-btn" type="button">Coffee</button>
+        <button id="mobileSitBtn" class="mobile-action-btn" type="button">Sit</button>
+        <div class="mobile-action-row">
+          <button id="mobileSprintBtn" class="mobile-action-btn" type="button">Sprint</button>
+          <button id="mobileJumpBtn" class="mobile-action-btn" type="button">Jump</button>
+        </div>
+      </div>
+    </div>
+    <div id="pauseMenu" aria-hidden="true">
+      <section role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+        <h1 id="pauseTitle">Paused</h1>
+        <p>Mouse released. Resume to continue playing.</p>
+        <div class="pause-actions">
+          <button id="resumeButton" type="button">Resume</button>
+          <button id="editAvatarButton" type="button">Edit Avatar</button>
+        </div>
+        <p id="pauseStatus" aria-live="polite">Click Resume to capture the mouse.</p>
+      </section>
+    </div>
+    <div id="mpJoinModal" class="visible" aria-hidden="false">
+      <form id="mpJoinForm" role="dialog" aria-modal="true" aria-labelledby="mpJoinTitle">
+        <h2 id="mpJoinTitle">VPM Campus Multiplayer</h2>
+        <p class="mp-subtitle">Choose your name and shirt color to explore Jnanadweepa Campus with others.</p>
+        <label class="mp-field">
+          <span>Display Name</span>
+          <input id="mpNameInput" type="text" maxlength="20" placeholder="Your name" autocomplete="nickname" />
+        </label>
+        <div class="mp-field">
+          <span>Shirt Color</span>
+          <div class="mp-color-row">
+            <div id="mpColorSwatches"></div>
+            <input id="mpColorPicker" type="color" aria-label="Custom shirt color" />
+          </div>
+        </div>
+        <p id="mpBootWarning" style="display:none; color:#fca5a5; font-size:12px; line-height:1.4;"></p>
+        <button id="mpJoinButton" type="submit">Enter Campus</button>
+      </form>
+    </div>
+    <script>
+      window.addEventListener('error', (ev) => {
+        const el = document.getElementById('mpBootWarning');
+        if (el && !window.__VPM_CAMPUS_READY) {
+          el.style.display = 'block';
+          el.textContent = 'Startup error: ' + (ev.message || 'Check terminal / console') + '. Run "npm run dev" and open http://localhost:5173.';
+        }
+      });
+      setTimeout(() => {
+        const el = document.getElementById('mpBootWarning');
+        if (el && !window.__VPM_CAMPUS_READY) {
+          el.style.display = 'block';
+          el.textContent = 'App script did not load. If you opened index.html via Live Server, run "npm run dev" instead and open http://localhost:5173 (or "npm run build && npm start" for http://localhost:3000).';
+        }
+      }, 2500);
+    </script>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

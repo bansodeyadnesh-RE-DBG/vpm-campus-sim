@@ -1,0 +1,663 @@
+import * as THREE from 'three';
+import { createPlayerNametag } from './textures.js';
+
+const PRESET_SHIRT_COLORS = [
+  '#2563eb',
+  '#16a34a',
+  '#dc2626',
+  '#d97706',
+  '#7c3aed',
+  '#0891b2',
+  '#db2777',
+  '#475569',
+];
+
+const STORAGE_NAME_KEY = 'vpm_campus_player_name';
+const STORAGE_COLOR_KEY = 'vpm_campus_shirt_color';
+const STATE_SEND_INTERVAL_MS = 55;
+const KEEPALIVE_INTERVAL_MS = 1500;
+const MAX_CHAT_MESSAGES = 50;
+
+function safeGetStorage(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage restriction errors in sandboxed webviews
+  }
+}
+
+function getWebSocketCandidates() {
+  const configured = import.meta.env?.VITE_WS_URL;
+  if (configured) return [configured];
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const primary = `${protocol}//${window.location.host}/ws`;
+  // In Vite dev (port 5173), fall back directly to port 3000 if proxy isn't active
+  if (window.location.port === '5173') {
+    return [primary, `${protocol}//${window.location.hostname}:3000/ws`];
+  }
+  return [primary];
+}
+
+function disposeAvatarResources(avatar, nametag) {
+  avatar.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach((m) => m.dispose());
+      } else {
+        obj.material.dispose();
+      }
+    }
+  });
+  if (nametag?.material) {
+    if (nametag.material.map) nametag.material.map.dispose();
+    nametag.material.dispose();
+  }
+}
+
+export function createMultiplayerManager({
+  scene,
+  createAvatar,
+  createCoffeeCup,
+  setAvatarSeatedPose,
+  getLocalState,
+  onLocalProfileChange,
+  onTimeSync,
+  onModalVisibilityChange,
+  onChatFocusRequest,
+  onChatBlurRequest,
+}) {
+  const remotePlayers = new Map();
+  let ws = null;
+  let selfId = null;
+  let hasEnteredCampus = false;
+  let isModalOpen = true;
+  let reconnectAttempts = 0;
+  let reconnectTimer = null;
+  let connectTimer = null;
+  let wsCandidateIndex = 0;
+  let lastStateSentAt = 0;
+  let lastSentKey = '';
+  let connectionState = 'connecting';
+
+  const rawSavedName = safeGetStorage(STORAGE_NAME_KEY) || '';
+  const rawSavedColor = safeGetStorage(STORAGE_COLOR_KEY) || '';
+  const savedName = rawSavedName.trim().slice(0, 20);
+  const savedColor = /^#[0-9a-fA-F]{6}$/.test(rawSavedColor)
+    ? rawSavedColor.toLowerCase()
+    : PRESET_SHIRT_COLORS[Math.floor(Math.random() * PRESET_SHIRT_COLORS.length)];
+
+  const localProfile = {
+    name: savedName || `Student-${Math.floor(100 + Math.random() * 900)}`,
+    shirtColor: savedColor,
+  };
+
+  // DOM references
+  const modalEl = document.getElementById('mpJoinModal');
+  const modalTitleEl = document.getElementById('mpJoinTitle');
+  const joinFormEl = document.getElementById('mpJoinForm');
+  const nameInputEl = document.getElementById('mpNameInput');
+  const swatchesEl = document.getElementById('mpColorSwatches');
+  const colorPickerEl = document.getElementById('mpColorPicker');
+  const joinButtonEl = document.getElementById('mpJoinButton');
+
+  const statusDotEl = document.getElementById('mpStatusDot');
+  const statusTextEl = document.getElementById('mpStatusText');
+  const toggleRosterBtnEl = document.getElementById('mpToggleRosterBtn');
+  const playerListEl = document.getElementById('mpPlayerList');
+
+  const chatMessagesEl = document.getElementById('mpChatMessages');
+  const chatFormEl = document.getElementById('mpChatForm');
+  const chatInputEl = document.getElementById('mpChatInput');
+
+  let rosterExpanded = window.innerWidth > 900;
+  toggleRosterBtnEl.textContent = rosterExpanded ? 'Hide' : 'Show';
+
+  function renderColorSwatches() {
+    swatchesEl.innerHTML = '';
+    for (const hex of PRESET_SHIRT_COLORS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-swatch';
+      btn.style.backgroundColor = hex;
+      btn.setAttribute('aria-label', `Select shirt color ${hex}`);
+      if (hex === localProfile.shirtColor) btn.classList.add('active');
+      btn.addEventListener('click', () => {
+        setSelectedColor(hex);
+      });
+      swatchesEl.appendChild(btn);
+    }
+    colorPickerEl.value = localProfile.shirtColor;
+  }
+
+  function setSelectedColor(hex) {
+    const normalized = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toLowerCase() : PRESET_SHIRT_COLORS[0];
+    localProfile.shirtColor = normalized;
+    colorPickerEl.value = normalized;
+    for (const child of swatchesEl.children) {
+      const swatchHex = rgbToHex(child.style.backgroundColor);
+      child.classList.toggle('active', swatchHex === normalized);
+    }
+  }
+
+  function rgbToHex(rgb) {
+    const match = rgb.match(/\d+/g);
+    if (!match || match.length < 3) return '';
+    return (
+      '#' +
+      match
+        .slice(0, 3)
+        .map((n) => Number(n).toString(16).padStart(2, '0'))
+        .join('')
+    );
+  }
+
+  function updateStatusUI() {
+    const totalOnline = connectionState === 'connected' ? remotePlayers.size + 1 : 0;
+    statusDotEl.dataset.state = connectionState;
+    if (connectionState === 'connected') {
+      statusTextEl.textContent = `${totalOnline} Online`;
+    } else if (connectionState === 'connecting') {
+      statusTextEl.textContent = 'Connecting...';
+    } else {
+      statusTextEl.textContent = 'Offline (Solo)';
+    }
+
+    playerListEl.innerHTML = '';
+    if (!rosterExpanded) {
+      playerListEl.style.display = 'none';
+      return;
+    }
+    playerListEl.style.display = 'flex';
+
+    const entries = [
+      {
+        name: `${localProfile.name} (You)`,
+        shirtColor: localProfile.shirtColor,
+        isSelf: true,
+      },
+      ...Array.from(remotePlayers.values()).map((rp) => ({
+        name: rp.name,
+        shirtColor: rp.shirtColor,
+        isSelf: false,
+      })),
+    ];
+
+    for (const entry of entries) {
+      const li = document.createElement('li');
+      const dot = document.createElement('span');
+      dot.className = 'mp-player-dot';
+      dot.style.backgroundColor = entry.shirtColor;
+      const label = document.createElement('span');
+      label.textContent = entry.name;
+      if (entry.isSelf) label.classList.add('mp-self');
+      li.append(dot, label);
+      playerListEl.appendChild(li);
+    }
+  }
+
+  function appendChatLine({ name, shirtColor, text, isSystem = false }) {
+    const row = document.createElement('div');
+    row.className = isSystem ? 'mp-chat-line system' : 'mp-chat-line';
+    if (isSystem) {
+      row.textContent = text;
+    } else {
+      const author = document.createElement('span');
+      author.className = 'mp-chat-author';
+      author.style.color = shirtColor || '#93c5fd';
+      author.textContent = `${name}: `;
+      const body = document.createElement('span');
+      body.textContent = text;
+      row.append(author, body);
+    }
+    chatMessagesEl.appendChild(row);
+    while (chatMessagesEl.children.length > MAX_CHAT_MESSAGES) {
+      chatMessagesEl.removeChild(chatMessagesEl.firstChild);
+    }
+    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  }
+
+  function upsertRemotePlayer(data) {
+    if (!data || !data.id || data.id === selfId) return;
+
+    let rp = remotePlayers.get(data.id);
+    if (!rp) {
+      const avatar = createAvatar({ shirtColor: data.shirtColor });
+      avatar.position.set(data.x ?? 0, data.y ?? 0, data.z ?? 0);
+      avatar.rotation.y = data.yaw ?? 0;
+
+      const nametag = createPlayerNametag(data.name, data.shirtColor);
+      nametag.position.set(0, data.isSeated ? 2.18 : 2.48, 0);
+      avatar.add(nametag);
+      scene.add(avatar);
+
+      rp = {
+        id: data.id,
+        name: data.name,
+        shirtColor: data.shirtColor,
+        avatar,
+        nametag,
+        targetX: data.x ?? 0,
+        targetY: data.y ?? 0,
+        targetZ: data.z ?? 0,
+        targetYaw: data.yaw ?? 0,
+        isMoving: Boolean(data.isMoving),
+        isSprinting: Boolean(data.isSprinting),
+        isSeated: Boolean(data.isSeated),
+        appliedSeated: Boolean(data.isSeated),
+        seatIndex: Number.isInteger(data.seatIndex) ? data.seatIndex : -1,
+        hasCoffee: Boolean(data.hasCoffee),
+        coffeeCup: null,
+        walkCycle: 0,
+      };
+      if (rp.hasCoffee && createCoffeeCup) {
+        const cup = createCoffeeCup();
+        cup.position.set(0, -0.66, 0.14);
+        cup.rotation.x = Math.PI / 6;
+        avatar.userData.rightArm.add(cup);
+        rp.coffeeCup = cup;
+      }
+      setAvatarSeatedPose(avatar, rp.isSeated);
+      remotePlayers.set(data.id, rp);
+      updateStatusUI();
+      return;
+    }
+
+    const profileChanged = rp.name !== data.name || rp.shirtColor !== data.shirtColor;
+    rp.name = data.name;
+    rp.shirtColor = data.shirtColor;
+    if (profileChanged) {
+      rp.avatar.userData.shirtMat.color.set(data.shirtColor);
+      rp.avatar.remove(rp.nametag);
+      if (rp.nametag.material) {
+        if (rp.nametag.material.map) rp.nametag.material.map.dispose();
+        rp.nametag.material.dispose();
+      }
+      rp.nametag = createPlayerNametag(data.name, data.shirtColor);
+      rp.nametag.position.set(0, rp.isSeated ? 2.18 : 2.48, 0);
+      rp.avatar.add(rp.nametag);
+    }
+    updateStatusUI();
+  }
+
+  function removeRemotePlayer(id) {
+    const rp = remotePlayers.get(id);
+    if (!rp) return;
+    scene.remove(rp.avatar);
+    disposeAvatarResources(rp.avatar, rp.nametag);
+    remotePlayers.delete(id);
+    appendChatLine({ text: `${rp.name} left the campus`, isSystem: true });
+    updateStatusUI();
+  }
+
+  function clearAllRemotePlayers() {
+    for (const rp of remotePlayers.values()) {
+      scene.remove(rp.avatar);
+      disposeAvatarResources(rp.avatar, rp.nametag);
+    }
+    remotePlayers.clear();
+  }
+
+  function sendPacket(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  function sendJoinOrProfile(isInitial = false) {
+    const state = getLocalState();
+    sendPacket({
+      type: isInitial ? 'join' : 'profile',
+      name: localProfile.name,
+      shirtColor: localProfile.shirtColor,
+      ...state,
+    });
+  }
+
+  function connect() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    connectionState = 'connecting';
+    updateStatusUI();
+
+    const candidates = getWebSocketCandidates();
+    const targetUrl = candidates[wsCandidateIndex % candidates.length];
+    let socket;
+    try {
+      socket = new WebSocket(targetUrl);
+      ws = socket;
+    } catch {
+      wsCandidateIndex += 1;
+      scheduleReconnect();
+      return;
+    }
+
+    connectTimer = setTimeout(() => {
+      connectTimer = null;
+      if (socket.readyState === WebSocket.CONNECTING) {
+        socket.close();
+      }
+    }, 3500);
+
+    socket.addEventListener('open', () => {
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
+      reconnectAttempts = 0;
+      connectionState = 'connected';
+      sendJoinOrProfile(true);
+      updateStatusUI();
+    });
+
+    socket.addEventListener('message', (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (msg.type === 'welcome') {
+        selfId = msg.id;
+        clearAllRemotePlayers();
+        if (Array.isArray(msg.players)) {
+          for (const p of msg.players) {
+            if (p.id === selfId) {
+              localProfile.name = p.name;
+              localProfile.shirtColor = p.shirtColor;
+              onLocalProfileChange(localProfile);
+            } else {
+              upsertRemotePlayer(p);
+            }
+          }
+        }
+        chatMessagesEl.innerHTML = '';
+        if (Array.isArray(msg.chatHistory)) {
+          for (const entry of msg.chatHistory) {
+            appendChatLine(entry);
+          }
+        }
+        if (Number.isInteger(msg.timeIndex) && onTimeSync) {
+          onTimeSync(msg.timeIndex, true);
+        }
+        appendChatLine({ text: 'Connected to campus multiplayer.', isSystem: true });
+        updateStatusUI();
+        return;
+      }
+
+      if (msg.type === 'player_joined') {
+        if (msg.player && msg.player.id !== selfId) {
+          upsertRemotePlayer(msg.player);
+          appendChatLine({ text: `${msg.player.name} joined the campus`, isSystem: true });
+        }
+        return;
+      }
+
+      if (msg.type === 'player_updated') {
+        if (msg.player && msg.player.id !== selfId) {
+          upsertRemotePlayer(msg.player);
+        }
+        return;
+      }
+
+      if (msg.type === 'player_left') {
+        removeRemotePlayer(msg.id);
+        return;
+      }
+
+      if (msg.type === 'state') {
+        const rp = remotePlayers.get(msg.id);
+        if (!rp) return;
+        rp.targetX = msg.x;
+        rp.targetY = msg.y;
+        rp.targetZ = msg.z;
+        rp.targetYaw = msg.yaw;
+        rp.isMoving = Boolean(msg.isMoving);
+        rp.isSprinting = Boolean(msg.isSprinting);
+        rp.isSeated = Boolean(msg.isSeated);
+        rp.seatIndex = Number.isInteger(msg.seatIndex) ? msg.seatIndex : -1;
+        rp.hasCoffee = Boolean(msg.hasCoffee);
+        return;
+      }
+
+      if (msg.type === 'chat') {
+        appendChatLine(msg);
+        return;
+      }
+
+      if (msg.type === 'time' && Number.isInteger(msg.timeIndex)) {
+        if (onTimeSync) onTimeSync(msg.timeIndex, false);
+        appendChatLine({
+          text: `${msg.by || 'Someone'} changed campus time.`,
+          isSystem: true,
+        });
+      }
+    });
+
+    socket.addEventListener('close', () => {
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
+      if (ws === socket) ws = null;
+      selfId = null;
+      clearAllRemotePlayers();
+      connectionState = 'offline';
+      updateStatusUI();
+      wsCandidateIndex += 1;
+      scheduleReconnect();
+    });
+
+    socket.addEventListener('error', () => {
+      // Close handler triggers reconnect cleanly
+    });
+  }
+
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    const delay = Math.min(12000, 1000 * Math.pow(1.6, reconnectAttempts));
+    reconnectAttempts += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  }
+
+  function openModal(isEditing = false) {
+    isModalOpen = true;
+    modalTitleEl.textContent = isEditing ? 'Customize Avatar' : 'VPM Campus Multiplayer';
+    joinButtonEl.textContent = isEditing ? 'Save Changes' : 'Enter Campus';
+    nameInputEl.value = localProfile.name;
+    renderColorSwatches();
+    modalEl.classList.add('visible');
+    modalEl.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('modal-open');
+    onModalVisibilityChange(true);
+    if (!window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+      setTimeout(() => nameInputEl.focus(), 0);
+    }
+  }
+
+  function closeModal() {
+    isModalOpen = false;
+    modalEl.classList.remove('visible');
+    modalEl.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('modal-open');
+    onModalVisibilityChange(false);
+  }
+
+  joinFormEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const cleaned = nameInputEl.value.trim().slice(0, 20);
+    if (cleaned) localProfile.name = cleaned;
+    safeSetStorage(STORAGE_NAME_KEY, localProfile.name);
+    safeSetStorage(STORAGE_COLOR_KEY, localProfile.shirtColor);
+    onLocalProfileChange(localProfile);
+    closeModal();
+    if (!hasEnteredCampus) {
+      hasEnteredCampus = true;
+      connect();
+    } else {
+      sendJoinOrProfile(false);
+    }
+    updateStatusUI();
+  });
+
+  colorPickerEl.addEventListener('input', (e) => {
+    setSelectedColor(e.target.value);
+  });
+
+  toggleRosterBtnEl.addEventListener('click', () => {
+    rosterExpanded = !rosterExpanded;
+    toggleRosterBtnEl.textContent = rosterExpanded ? 'Hide' : 'Show';
+    updateStatusUI();
+  });
+
+  chatFormEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = chatInputEl.value.trim().slice(0, 240);
+    if (text) {
+      if (connectionState === 'connected') {
+        sendPacket({ type: 'chat', text });
+      } else {
+        appendChatLine({
+          name: localProfile.name,
+          shirtColor: localProfile.shirtColor,
+          text,
+        });
+      }
+      chatInputEl.value = '';
+    } else {
+      chatInputEl.blur();
+    }
+  });
+
+  chatInputEl.addEventListener('focus', () => {
+    onChatFocusRequest();
+  });
+
+  chatInputEl.addEventListener('blur', () => {
+    onChatBlurRequest();
+  });
+
+  chatInputEl.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      chatInputEl.blur();
+    }
+  });
+
+  function syncLocalState(force = false) {
+    if (!hasEnteredCampus || connectionState !== 'connected') return;
+    const now = performance.now();
+    const state = getLocalState();
+    const key = `${state.x.toFixed(2)},${state.y.toFixed(2)},${state.z.toFixed(2)},${state.yaw.toFixed(2)},${state.isMoving ? 1 : 0},${state.isSprinting ? 1 : 0},${state.isSeated ? 1 : 0},${state.seatIndex},${state.hasCoffee ? 1 : 0}`;
+
+    if (!force) {
+      if (now - lastStateSentAt < STATE_SEND_INTERVAL_MS) return;
+      if (key === lastSentKey && now - lastStateSentAt < KEEPALIVE_INTERVAL_MS) return;
+    }
+
+    lastStateSentAt = now;
+    lastSentKey = key;
+    sendPacket({
+      type: 'state',
+      ...state,
+    });
+  }
+
+  function update(dt) {
+    syncLocalState(false);
+
+    const posLerp = 1 - Math.exp(-14 * dt);
+    const rotLerp = 1 - Math.exp(-16 * dt);
+
+    for (const rp of remotePlayers.values()) {
+      rp.avatar.position.x = THREE.MathUtils.lerp(rp.avatar.position.x, rp.targetX, posLerp);
+      rp.avatar.position.y = THREE.MathUtils.lerp(rp.avatar.position.y, rp.targetY, posLerp);
+      rp.avatar.position.z = THREE.MathUtils.lerp(rp.avatar.position.z, rp.targetZ, posLerp);
+
+      let diff = ((rp.targetYaw - rp.avatar.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      rp.avatar.rotation.y += diff * rotLerp;
+
+      if (rp.appliedSeated !== rp.isSeated) {
+        rp.appliedSeated = rp.isSeated;
+        setAvatarSeatedPose(rp.avatar, rp.isSeated);
+        rp.nametag.position.y = rp.isSeated ? 2.18 : 2.48;
+      }
+
+      if (rp.hasCoffee && !rp.coffeeCup && createCoffeeCup) {
+        const cup = createCoffeeCup();
+        cup.position.set(0, -0.66, 0.14);
+        cup.rotation.x = Math.PI / 6;
+        rp.avatar.userData.rightArm.add(cup);
+        rp.coffeeCup = cup;
+      }
+
+      if (!rp.isSeated && rp.isMoving) {
+        rp.walkCycle += dt * (rp.isSprinting ? 14 : 9);
+        const swing = Math.sin(rp.walkCycle) * (rp.isSprinting ? 0.75 : 0.45);
+        rp.avatar.userData.leftLeg.rotation.x = swing;
+        rp.avatar.userData.rightLeg.rotation.x = -swing;
+        rp.avatar.userData.leftArm.rotation.x = -swing * 0.8;
+        rp.avatar.userData.rightArm.rotation.x = swing * 0.8;
+      } else if (!rp.isSeated) {
+        rp.avatar.userData.leftLeg.rotation.x *= 0.8;
+        rp.avatar.userData.rightLeg.rotation.x *= 0.8;
+        rp.avatar.userData.leftArm.rotation.x *= 0.8;
+        rp.avatar.userData.rightArm.rotation.x *= 0.8;
+      }
+    }
+  }
+
+  function getSeatOccupant(seatIndex) {
+    if (seatIndex < 0) return null;
+    for (const rp of remotePlayers.values()) {
+      if (rp.isSeated && rp.seatIndex === seatIndex) {
+        return rp;
+      }
+    }
+    return null;
+  }
+
+  // Initialize modal on startup
+  onLocalProfileChange(localProfile);
+  openModal(false);
+
+  return {
+    update,
+    syncNow: () => syncLocalState(true),
+    sendTimeChange: (timeIndex) => {
+      if (hasEnteredCampus && connectionState === 'connected') {
+        sendPacket({ type: 'time', timeIndex });
+      }
+    },
+    openProfileEditor: () => openModal(true),
+    focusChat: () => chatInputEl.focus(),
+    isModalOpen: () => isModalOpen,
+    isChatFocused: () => document.activeElement === chatInputEl,
+    getSeatOccupant,
+  };
+}
