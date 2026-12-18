@@ -14,6 +14,7 @@ const PRESET_SHIRT_COLORS = [
 
 const STORAGE_NAME_KEY = 'vpm_campus_player_name';
 const STORAGE_COLOR_KEY = 'vpm_campus_shirt_color';
+const STORAGE_GENDER_KEY = 'vpm_campus_player_gender';
 const STATE_SEND_INTERVAL_MS = 55;
 const KEEPALIVE_INTERVAL_MS = 1500;
 const MAX_CHAT_MESSAGES = 50;
@@ -96,9 +97,12 @@ export function createMultiplayerManager({
     ? rawSavedColor.toLowerCase()
     : PRESET_SHIRT_COLORS[Math.floor(Math.random() * PRESET_SHIRT_COLORS.length)];
 
+  const savedGender = safeGetStorage(STORAGE_GENDER_KEY) === 'female' ? 'female' : 'male';
+
   const localProfile = {
     name: savedName || `Student-${Math.floor(100 + Math.random() * 900)}`,
     shirtColor: savedColor,
+    gender: savedGender,
   };
 
   // DOM references
@@ -106,6 +110,8 @@ export function createMultiplayerManager({
   const modalTitleEl = document.getElementById('mpJoinTitle');
   const joinFormEl = document.getElementById('mpJoinForm');
   const nameInputEl = document.getElementById('mpNameInput');
+  const genderMaleBtnEl = document.getElementById('mpGenderMale');
+  const genderFemaleBtnEl = document.getElementById('mpGenderFemale');
   const swatchesEl = document.getElementById('mpColorSwatches');
   const colorPickerEl = document.getElementById('mpColorPicker');
   const joinButtonEl = document.getElementById('mpJoinButton');
@@ -137,6 +143,12 @@ export function createMultiplayerManager({
       swatchesEl.appendChild(btn);
     }
     colorPickerEl.value = localProfile.shirtColor;
+  }
+
+  function setSelectedGender(gender) {
+    localProfile.gender = gender === 'female' ? 'female' : 'male';
+    genderMaleBtnEl?.classList.toggle('active', localProfile.gender === 'male');
+    genderFemaleBtnEl?.classList.toggle('active', localProfile.gender === 'female');
   }
 
   function setSelectedColor(hex) {
@@ -231,7 +243,8 @@ export function createMultiplayerManager({
 
     let rp = remotePlayers.get(data.id);
     if (!rp) {
-      const avatar = createAvatar({ shirtColor: data.shirtColor, seed: data.name });
+      const gender = data.gender === 'female' ? 'female' : 'male';
+      const avatar = createAvatar({ shirtColor: data.shirtColor, seed: data.name, gender });
       avatar.position.set(data.x ?? 0, data.y ?? 0, data.z ?? 0);
       avatar.rotation.y = data.yaw ?? 0;
 
@@ -244,6 +257,7 @@ export function createMultiplayerManager({
         id: data.id,
         name: data.name,
         shirtColor: data.shirtColor,
+        gender,
         avatar,
         nametag,
         targetX: data.x ?? 0,
@@ -272,12 +286,17 @@ export function createMultiplayerManager({
       return;
     }
 
-    const profileChanged = rp.name !== data.name || rp.shirtColor !== data.shirtColor;
+    const incomingGender = data.gender === 'female' ? 'female' : 'male';
+    const profileChanged =
+      rp.name !== data.name ||
+      rp.shirtColor !== data.shirtColor ||
+      rp.gender !== incomingGender;
     rp.name = data.name;
     rp.shirtColor = data.shirtColor;
+    rp.gender = incomingGender;
     if (profileChanged) {
       if (applyAvatarSeed) {
-        applyAvatarSeed(rp.avatar, data.name, data.shirtColor);
+        applyAvatarSeed(rp.avatar, data.name, data.shirtColor, incomingGender);
       } else {
         rp.avatar.userData.shirtMat.color.set(data.shirtColor);
       }
@@ -323,6 +342,7 @@ export function createMultiplayerManager({
       type: isInitial ? 'join' : 'profile',
       name: localProfile.name,
       shirtColor: localProfile.shirtColor,
+      gender: localProfile.gender,
       ...state,
     });
   }
@@ -493,6 +513,7 @@ export function createMultiplayerManager({
     modalTitleEl.textContent = isEditing ? 'Customize Avatar' : 'VPM Campus Multiplayer';
     joinButtonEl.textContent = isEditing ? 'Save Changes' : 'Enter Campus';
     nameInputEl.value = localProfile.name;
+    setSelectedGender(localProfile.gender);
     renderColorSwatches();
     modalEl.classList.add('visible');
     modalEl.setAttribute('aria-hidden', 'false');
@@ -511,16 +532,27 @@ export function createMultiplayerManager({
     onModalVisibilityChange(false);
   }
 
+  genderMaleBtnEl?.addEventListener('click', () => setSelectedGender('male'));
+  genderFemaleBtnEl?.addEventListener('click', () => setSelectedGender('female'));
+
   joinFormEl.addEventListener('submit', (e) => {
     e.preventDefault();
     const cleaned = nameInputEl.value.trim().slice(0, 20);
     if (cleaned) localProfile.name = cleaned;
     safeSetStorage(STORAGE_NAME_KEY, localProfile.name);
     safeSetStorage(STORAGE_COLOR_KEY, localProfile.shirtColor);
+    safeSetStorage(STORAGE_GENDER_KEY, localProfile.gender);
     onLocalProfileChange(localProfile);
     closeModal();
     if (!hasEnteredCampus) {
       hasEnteredCampus = true;
+      // Enter clean fullscreen automatically on touch phones when entering campus (best-effort)
+      if (window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+        const doc = document.documentElement;
+        try {
+          (doc.requestFullscreen || doc.webkitRequestFullscreen)?.call(doc, { navigationUI: 'hide' })?.catch?.(() => {});
+        } catch {}
+      }
       connect();
     } else {
       sendJoinOrProfile(false);

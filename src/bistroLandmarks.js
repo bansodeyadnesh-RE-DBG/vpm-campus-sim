@@ -709,25 +709,20 @@ function createCampusCafe({ createAvatar, lowPower = false }) {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), mats.warmBulbMat);
     bulb.position.set(lx, floorY + H - 1.1, lz);
     group.add(bulb);
-
-    if (!lowPower) {
-      const pt = new THREE.PointLight(0xffb347, 0, 20, 1.55);
-      pt.position.set(lx, floorY + H - 1.3, lz);
-      group.add(pt);
-      nightLights.push({ light: pt, maxIntensity: 9.0 });
-    }
   }
 
-  if (lowPower) {
-    const warmWash = new THREE.PointLight(0xffb347, 0, 34, 1.4);
-    warmWash.position.set(0, floorY + 2.8, -1.5);
-    group.add(warmWash);
-    nightLights.push({ light: warmWash, maxIntensity: 10.5 });
-  } else {
-    const patioLight = new THREE.PointLight(0xffb347, 0, 22, 1.55);
-    patioLight.position.set(0, floorY + 3.0, -D / 2 - 2.5);
-    group.add(patioLight);
-    nightLights.push({ light: patioLight, maxIntensity: 9.5 });
+  // Night PointLights (Cafe) — scaled for fast PC & mobile WebGL shaders
+  const cafeLightSpecs = lowPower
+    ? [[0, floorY + 2.8, -1.5, 10.5, 34]]
+    : [
+        [0, floorY + 2.9, 0.5, 12.0, 30],
+        [0, floorY + 3.0, -D / 2 - 2.5, 9.5, 24],
+      ];
+  for (const [lx, ly, lz, maxI, range] of cafeLightSpecs) {
+    const pt = new THREE.PointLight(0xffb347, 0, range, 1.5);
+    pt.position.set(lx, ly, lz);
+    group.add(pt);
+    nightLights.push({ light: pt, maxIntensity: maxI });
   }
 
   // Barista Kabir behind counter (exclude from static mesh batching so he can wave!)
@@ -1054,21 +1049,12 @@ function createCampusCanteen({ lowPower = false } = {}) {
     addCanteenTableSet(group, colliders, localSeats, -10.0, floorY, tz, mats);
   }
 
-  // Night PointLights (Veranda + Grand Dining Hall) — scaled for mobile WebGL performance
-  const canteenLightSpecs = lowPower
-    ? [
-        [-6.5, floorY + 3.4, 0, 12.0, 32],
-        [4.5, floorY + 4.1, -3.5, 11.0, 30],
-        [10.0, floorY + 4.1, 3.5, 11.0, 30],
-      ]
-    : [
-        [-7.5, floorY + 3.2, -6.0, 10.5, 26],
-        [-7.5, floorY + 3.2, 6.0, 10.5, 26],
-        [5.0, floorY + 4.1, -6.2, 10.5, 26],
-        [5.0, floorY + 4.1, 6.2, 10.5, 26],
-        [12.0, floorY + 4.1, -6.2, 10.0, 26],
-        [12.0, floorY + 4.1, 6.2, 10.0, 26],
-      ];
+  // Night PointLights (Veranda + Grand Dining Hall) — optimized for smooth PC & mobile FPS
+  const canteenLightSpecs = [
+    [-6.5, floorY + 3.4, 0, 12.0, 32],
+    [5.5, floorY + 4.1, -3.5, 11.0, 30],
+    [11.0, floorY + 4.1, 3.5, 11.0, 30],
+  ];
   for (const [lx, ly, lz, intensity, range] of canteenLightSpecs) {
     const pt = new THREE.PointLight(0xffb347, 0, range, 1.5);
     pt.position.set(lx, ly, lz);

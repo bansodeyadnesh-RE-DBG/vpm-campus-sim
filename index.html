@@ -4,12 +4,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#0f172a" />
     <title>VPM Campus Simulator</title>
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body {
         width: 100%;
-        height: 100%;
+        height: 100dvh;
         overflow: hidden;
         font-family: system-ui, sans-serif;
         overscroll-behavior: none;
@@ -319,6 +322,64 @@
         background: transparent;
         cursor: pointer;
       }
+      .mp-gender-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .mp-gender-btn {
+        padding: 9px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(2, 6, 23, 0.55);
+        color: #cbd5e1;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .mp-gender-btn.active {
+        background: rgba(37, 99, 235, 0.28);
+        border-color: #60a5fa;
+        color: #ffffff;
+        box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.45);
+      }
+      body.clean-hud #hud,
+      body.clean-hud #badge,
+      body.clean-hud #mpPanel,
+      body.clean-hud #controls,
+      body.clean-hud #mobileQuickBar,
+      body.clean-hud #mobileTeleportDrawer {
+        display: none !important;
+      }
+      #mobileHudRestoreBtn {
+        display: none;
+        position: fixed;
+        top: max(10px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
+        z-index: 22;
+        pointer-events: auto;
+        touch-action: manipulation;
+        background: rgba(15, 23, 42, 0.6);
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 999px;
+        padding: 6px 12px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        backdrop-filter: blur(6px);
+        cursor: pointer;
+      }
+      body.clean-hud #mobileHudRestoreBtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      body.modal-open #mobileHudRestoreBtn {
+        display: none !important;
+      }
       body.playing canvas { cursor: none; }
       kbd {
         background: #334155;
@@ -343,28 +404,22 @@
       @media (hover: none) and (pointer: coarse), (max-width: 900px) {
         #mobileControls { display: block; }
         #controls { display: none; }
+        #hud { display: none; }
         body.modal-open #mobileControls { display: none; }
 
-        #hud {
-          top: max(8px, env(safe-area-inset-top));
-          left: max(8px, env(safe-area-inset-left));
-          max-width: 48vw;
-          font-size: 11px;
-          padding: 7px 10px;
-          line-height: 1.35;
-        }
         #badge {
           top: max(8px, env(safe-area-inset-top));
-          right: max(8px, env(safe-area-inset-right));
-          max-width: 46vw;
+          left: max(8px, env(safe-area-inset-left));
+          right: auto;
+          max-width: 52vw;
           font-size: 11px;
           padding: 6px 10px;
-          text-align: right;
+          text-align: left;
         }
         #mpPanel {
-          top: calc(max(8px, env(safe-area-inset-top)) + 36px);
+          top: max(8px, env(safe-area-inset-top));
           right: max(8px, env(safe-area-inset-right));
-          width: 175px;
+          width: 158px;
           font-size: 11px;
           padding: 6px 10px;
         }
@@ -411,7 +466,7 @@
       }
       #mobileQuickBar {
         position: fixed;
-        top: calc(max(8px, env(safe-area-inset-top)) + 74px);
+        top: calc(max(8px, env(safe-area-inset-top)) + 42px);
         right: max(8px, env(safe-area-inset-right));
         max-width: calc(100vw - 16px);
         display: flex;
@@ -593,9 +648,11 @@
       <kbd>E</kbd> Coffee  · 
       <kbd>V</kbd> Free Cam  · 
       <kbd>T</kbd> Time  · 
+      <kbd>H</kbd> Hide UI  · 
       <kbd>Enter</kbd> Chat  · 
       Click scene to capture mouse
     </div>
+    <button id="mobileHudRestoreBtn" type="button" aria-label="Show game menu">☰ Menu</button>
     <div id="coffeeToast" aria-live="polite"></div>
     <div id="seatHint" aria-live="polite"></div>
     <div id="mobileControls" aria-label="Touch controls">
@@ -608,6 +665,8 @@
         <button id="mobileTimeBtn" class="mobile-pill-btn" type="button">Time</button>
         <button id="mobileCamBtn" class="mobile-pill-btn" type="button">Free Cam</button>
         <button id="mobileChatBtn" class="mobile-pill-btn" type="button">Chat</button>
+        <button id="mobileFullscreenBtn" class="mobile-pill-btn" type="button">⛶ Full</button>
+        <button id="mobileHideHudBtn" class="mobile-pill-btn" type="button">Hide UI</button>
       </div>
       <div id="mobileActionPad">
         <button id="mobileCoffeeBtn" class="mobile-action-btn" type="button">Coffee</button>
@@ -638,7 +697,14 @@
           <input id="mpNameInput" type="text" maxlength="20" placeholder="Your name" autocomplete="nickname" />
         </label>
         <div class="mp-field">
-          <span>Shirt Color</span>
+          <span>Character Style</span>
+          <div class="mp-gender-row" role="group" aria-label="Character gender">
+            <button id="mpGenderMale" class="mp-gender-btn active" type="button">♂ Male</button>
+            <button id="mpGenderFemale" class="mp-gender-btn" type="button">♀ Female</button>
+          </div>
+        </div>
+        <div class="mp-field">
+          <span>Outfit Color</span>
           <div class="mp-color-row">
             <div id="mpColorSwatches"></div>
             <input id="mpColorPicker" type="color" aria-label="Custom shirt color" />

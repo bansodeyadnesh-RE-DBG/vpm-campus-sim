@@ -1304,17 +1304,16 @@ export function createPolytechnicInteriorSystem({
     }
   }
 
-  // --- Hardware PointLights (2 on mobile, 4 on desktop; interior stays crisp via emissive bounce) ---
+  // --- Hardware PointLights (2 on mobile, 3 on PC; interior stays crisp via emissive bounce) ---
   const lightSpecs = lowPower
     ? [
         [0.0, 3.12, 32.0, 4.4, 6.2, 46],
         [2.0, floorHeight * 1.6 + 3.0, 46.0, 4.6, 6.4, 54],
       ]
     : [
-        [-4.0, 3.12, 8.0, 4.2, 6.0, 32],
-        [5.0, 3.12, 56.0, 3.8, 5.6, 34],
-        [4.0, floorHeight + 3.12, 36.0, 4.2, 6.2, 38],
-        [3.0, floorHeight * 2 + 3.12, 56.0, 4.4, 6.4, 42],
+        [-3.0, 3.12, 12.0, 4.2, 6.0, 36],
+        [4.0, floorHeight + 3.12, 42.0, 4.2, 6.2, 42],
+        [3.0, floorHeight * 2 + 3.12, 50.0, 4.4, 6.4, 46],
       ];
   for (const [u, yPos, v, dayI, nightI, range] of lightSpecs) {
     const light = new THREE.PointLight(0xfdf8ec, dayI, range, 1.45);

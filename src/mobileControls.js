@@ -23,6 +23,9 @@ export function createMobileControls({
   const drawerEl = document.getElementById('mobileTeleportDrawer');
   const chatBtnEl = document.getElementById('mobileChatBtn');
   const chatPanelEl = document.getElementById('mpChat');
+  const fullscreenBtnEl = document.getElementById('mobileFullscreenBtn');
+  const hideHudBtnEl = document.getElementById('mobileHideHudBtn');
+  const restoreHudBtnEl = document.getElementById('mobileHudRestoreBtn');
 
   let joyPointerId = null;
   let joyX = 0;
@@ -208,6 +211,44 @@ export function createMobileControls({
     chatBtnEl.classList.toggle('active', open);
     drawerEl.classList.remove('open');
     placesBtnEl.classList.remove('active');
+  });
+
+  if (fullscreenBtnEl) {
+    const syncFsState = () => {
+      const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      fullscreenBtnEl.classList.toggle('active', active);
+      fullscreenBtnEl.textContent = active ? 'Exit Full' : '⛶ Full';
+    };
+    document.addEventListener('fullscreenchange', syncFsState);
+    document.addEventListener('webkitfullscreenchange', syncFsState);
+    fullscreenBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const doc = document.documentElement;
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (isFs) {
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+      } else {
+        const req = doc.requestFullscreen || doc.webkitRequestFullscreen;
+        try {
+          const res = req?.call(doc, { navigationUI: 'hide' });
+          res?.catch?.(() => {});
+        } catch {
+          // Ignore browsers blocking fullscreen
+        }
+      }
+    });
+  }
+
+  hideHudBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.body.classList.add('clean-hud');
+    drawerEl.classList.remove('open');
+    placesBtnEl.classList.remove('active');
+  });
+
+  restoreHudBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.body.classList.remove('clean-hud');
   });
 
   // Close teleport drawer if tapping elsewhere on canvas

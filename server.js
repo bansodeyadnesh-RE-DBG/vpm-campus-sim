@@ -58,6 +58,10 @@ function sanitizeColor(raw, indexHint = 0) {
   return SHIRT_COLORS[indexHint % SHIRT_COLORS.length];
 }
 
+function sanitizeGender(raw) {
+  return raw === 'female' ? 'female' : 'male';
+}
+
 function clampCoord(val, min = -2000, max = 2000, fallback = 0) {
   const num = Number(val);
   if (!Number.isFinite(num)) return fallback;
@@ -188,6 +192,7 @@ wss.on('connection', (ws) => {
         id,
         name: sanitizeName(msg.name, id),
         shirtColor: sanitizeColor(msg.shirtColor, players.size),
+        gender: sanitizeGender(msg.gender),
         x: clampCoord(msg.x, -2000, 2000, 0),
         y: clampCoord(msg.y, -50, 200, 0),
         z: clampCoord(msg.z, -2000, 2000, 0),
@@ -226,6 +231,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'profile') {
       player.name = sanitizeName(msg.name, id);
       player.shirtColor = sanitizeColor(msg.shirtColor, 0);
+      player.gender = sanitizeGender(msg.gender);
       broadcast({ type: 'player_updated', player }, id);
       sendJson(ws, { type: 'player_updated', player });
       return;

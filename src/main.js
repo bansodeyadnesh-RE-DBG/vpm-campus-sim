@@ -89,7 +89,7 @@ setTextureAnisotropy(4);
 
 const initialPixelRatio = isMobileDevice
   ? Math.min(window.devicePixelRatio || 1, 1.45)
-  : Math.min(window.devicePixelRatio || 1, 1.75);
+  : Math.min(window.devicePixelRatio || 1, 1.35);
 const renderer = new THREE.WebGLRenderer({
   antialias: !isMobileDevice,
   powerPreference: 'high-performance',
@@ -99,6 +99,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(initialPixelRatio);
 renderer.shadowMap.enabled = !isMobileDevice;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.04;
 document.body.appendChild(renderer.domElement);
@@ -1073,8 +1074,9 @@ function addSportsTurfMarkings(fp) {
       markings.add(floodlightHalo);
       sportsHaloMeshes.push(floodlightHalo);
 
-      if (!isMobileDevice) {
-        const floodlight = new THREE.PointLight(0xffc36a, 0, 68, 2);
+      // 2 diagonal hardware PointLights on PC (1 central on mobile); all 4 fixtures & halos still glow!
+      if (!isMobileDevice && (x < 0) === (z < 0)) {
+        const floodlight = new THREE.PointLight(0xffc36a, 0, 88, 1.6);
         floodlight.position.set(x, 10.8, z);
         markings.add(floodlight);
         sportsFieldLights.push(floodlight);
@@ -2559,8 +2561,8 @@ function populateEnvironment() {
   const shadeTrees = [];
   const palmTrees = [];
 
-  const maxShade = isMobileDevice ? 140 : 280;
-  const maxPalms = isMobileDevice ? 40 : 75;
+  const maxShade = isMobileDevice ? 130 : 185;
+  const maxPalms = isMobileDevice ? 35 : 50;
   for (let i = 0; i < 1600 && shadeTrees.length < maxShade; i++) {
     const x = (rng() - 0.5) * 620;
     const z = (rng() - 0.5) * 620;
@@ -2603,7 +2605,7 @@ function populateEnvironment() {
     trunkInst.castShadow = true;
     crown1Inst.castShadow = true;
     crown1Inst.receiveShadow = true;
-    crown2Inst.castShadow = true;
+    crown2Inst.castShadow = false;
 
     const shadeColors = [
       new THREE.Color(0x2f7d32),
@@ -2638,7 +2640,7 @@ function populateEnvironment() {
     parts.push(crownCore);
 
     const buildFrond = (angleY, length, width, droop, lift) => {
-      const geo = new THREE.BoxGeometry(width, 0.07, length, 1, 1, 5);
+      const geo = new THREE.BoxGeometry(width, 0.07, length, 1, 1, 3);
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const z = pos.getZ(i) + length * 0.5;
@@ -2735,7 +2737,7 @@ function populateEnvironment() {
     });
     scene.add(poleInst, bulbInst, lampHaloInst);
 
-    const lightCount = Math.min(isMobileDevice ? 4 : 10, validLamps.length);
+    const lightCount = Math.min(isMobileDevice ? 4 : 6, validLamps.length);
     for (let i = 0; i < lightCount; i++) {
       const lampIndex =
         lightCount === 1
@@ -3074,6 +3076,7 @@ async function loadCampus() {
 
   populateEnvironment();
   applyTimeOfDay(timeIndex, true);
+  renderer.shadowMap.needsUpdate = true;
 
   if (teleportPoints.gate1) {
     teleportTo(teleportPoints.gate1);
@@ -3390,7 +3393,7 @@ const multiplayer = createMultiplayerManager({
     hasCoffee,
   }),
   onLocalProfileChange: (profile) => {
-    applyAvatarSeed(player, profile.name, profile.shirtColor);
+    applyAvatarSeed(player, profile.name, profile.shirtColor, profile.gender);
   },
   onTimeSync: (syncedIndex, immediate) => {
     const idx = ((syncedIndex % TIME_PRESETS.length) + TIME_PRESETS.length) % TIME_PRESETS.length;
@@ -3598,6 +3601,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && !e.repeat && !freeCamMode) handleCoffeeAction();
   if (e.code === 'KeyV') toggleFreeCam();
   if (e.code === 'KeyT') cycleTimeOfDay();
+  if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean-hud');
   if (e.code === 'Digit1') teleportTo(teleportPoints.gate1);
   if (e.code === 'Digit2') teleportTo(teleportPoints.gate2);
   if (e.code === 'Digit3') teleportTo(teleportPoints.fountain);
@@ -3870,21 +3874,26 @@ function getInteriorFloorHeight(x, z, currentHeight) {
 
 let fpsAccumTime = 0;
 let fpsFrameCount = 0;
-let adaptiveDprApplied = false;
+let adaptiveTierApplied = false;
+let shadowTickCounter = 0;
 
 function animate() {
   requestAnimationFrame(animate);
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
 
-  if (isMobileDevice && !adaptiveDprApplied) {
+  if (!adaptiveTierApplied) {
     fpsAccumTime += rawDt;
     fpsFrameCount += 1;
     if (fpsAccumTime >= 1.6) {
       const avgFps = fpsFrameCount / fpsAccumTime;
-      if (avgFps < 22) {
+      if (isMobileDevice && avgFps < 22) {
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.12));
-        adaptiveDprApplied = true;
+        adaptiveTierApplied = true;
+      } else if (!isMobileDevice && avgFps < 28) {
+        renderer.setPixelRatio(1.0);
+        renderer.shadowMap.enabled = false;
+        adaptiveTierApplied = true;
       }
       fpsAccumTime = 0;
       fpsFrameCount = 0;
@@ -3898,6 +3907,12 @@ function animate() {
   waterNormalTexture.offset.y += dt * 0.011;
 
   updateTimeTransition(dt);
+  if (renderer.shadowMap.enabled) {
+    shadowTickCounter += 1;
+    if (timeTransition || (isLocalMoving && shadowTickCounter % 10 === 0)) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+  }
   if (bistroSystem) {
     const barista = bistroSystem.cafe.barista;
     if (baristaWaveTimer > 0) {
