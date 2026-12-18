@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchGroupMeshes } from './meshBatcher.js';
 
 function makeCanvas(w, h) {
   const canvas = document.createElement('canvas');
@@ -13,7 +14,7 @@ function makeTex(canvas, repeatX = 1, repeatY = 1) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 8;
+  tex.anisotropy = 2;
   return tex;
 }
 
@@ -178,6 +179,7 @@ function createAshokaTree(height = 8.8) {
     blob.receiveShadow = true;
     group.add(blob);
   }
+  batchGroupMeshes(group);
   return group;
 }
 
@@ -635,6 +637,7 @@ export function createBrimsEntrance() {
   foyerLight.position.set(0, 6.2, 0.8);
   group.add(foyerLight);
 
+  batchGroupMeshes(group);
   return group;
 }
 
@@ -872,6 +875,7 @@ export function createPolytechnicFrontage(length, height) {
     }
   }
 
+  batchGroupMeshes(group);
   return { group, colliderBoxes, updateLighting };
 }
 
@@ -1044,6 +1048,7 @@ export function createGate1() {
   group.add(auto);
   colliderBoxes.push({ cx: -9.2, cz: 2.5, hw: 1.25, hd: 1.35 });
 
+  batchGroupMeshes(group);
   return { group, colliderBoxes, leftWallX, rightWallX, leftDrivewayX, rightDrivewayX };
 }
 
@@ -1261,5 +1266,6 @@ export function createGate2({
   group.add(auto);
   colliderBoxes.push({ cx: R * 0.68, cz: 2.4, hw: 1.2, hd: 1.35 });
 
+  batchGroupMeshes(group);
   return { group, colliderBoxes, leftWallX, rightWallX, tunnelRadius: R, tunnelLength: L };
 }

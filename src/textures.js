@@ -7,13 +7,19 @@ function makeCanvas(w, h) {
   return { canvas, ctx: canvas.getContext('2d') };
 }
 
+let textureAnisotropy = 4;
+
+export function setTextureAnisotropy(val) {
+  textureAnisotropy = Math.max(1, val);
+}
+
 function finalizeTexture(canvas, repeatX = 1, repeatY = 1, isColor = true) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = textureAnisotropy;
   return tex;
 }
 

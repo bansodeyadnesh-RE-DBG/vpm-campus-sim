@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchGroupMeshes } from './meshBatcher.js';
 import {
   createBrickTexture,
   createTerracottaRoofTexture,
@@ -490,7 +491,7 @@ function transformLocalSeats(group, localSeats) {
   });
 }
 
-function createCampusCafe({ createAvatar }) {
+function createCampusCafe({ createAvatar, lowPower = false }) {
   const mats = createSharedBistroMaterials();
   const group = new THREE.Group();
   const colliders = [];
@@ -709,22 +710,34 @@ function createCampusCafe({ createAvatar }) {
     bulb.position.set(lx, floorY + H - 1.1, lz);
     group.add(bulb);
 
-    const pt = new THREE.PointLight(0xffb347, 0, 20, 1.55);
-    pt.position.set(lx, floorY + H - 1.3, lz);
-    group.add(pt);
-    nightLights.push({ light: pt, maxIntensity: 9.0 });
+    if (!lowPower) {
+      const pt = new THREE.PointLight(0xffb347, 0, 20, 1.55);
+      pt.position.set(lx, floorY + H - 1.3, lz);
+      group.add(pt);
+      nightLights.push({ light: pt, maxIntensity: 9.0 });
+    }
   }
 
-  const patioLight = new THREE.PointLight(0xffb347, 0, 22, 1.55);
-  patioLight.position.set(0, floorY + 3.0, -D / 2 - 2.5);
-  group.add(patioLight);
-  nightLights.push({ light: patioLight, maxIntensity: 9.5 });
+  if (lowPower) {
+    const warmWash = new THREE.PointLight(0xffb347, 0, 34, 1.4);
+    warmWash.position.set(0, floorY + 2.8, -1.5);
+    group.add(warmWash);
+    nightLights.push({ light: warmWash, maxIntensity: 10.5 });
+  } else {
+    const patioLight = new THREE.PointLight(0xffb347, 0, 22, 1.55);
+    patioLight.position.set(0, floorY + 3.0, -D / 2 - 2.5);
+    group.add(patioLight);
+    nightLights.push({ light: patioLight, maxIntensity: 9.5 });
+  }
 
-  // Barista Kabir behind counter
+  // Barista Kabir behind counter (exclude from static mesh batching so he can wave!)
   const barista = createBaristaBot(createAvatar);
+  barista.userData.noBatch = true;
   barista.position.set(0, floorY, 3.75);
   barista.rotation.y = Math.PI;
   group.add(barista);
+
+  batchGroupMeshes(group, { forceNoCastShadow: lowPower });
 
   group.updateMatrixWorld(true);
   const seats = transformLocalSeats(group, localSeats);
@@ -756,7 +769,7 @@ function createCampusCafe({ createAvatar }) {
   };
 }
 
-function createCampusCanteen() {
+function createCampusCanteen({ lowPower = false } = {}) {
   const mats = createSharedBistroMaterials();
   const group = new THREE.Group();
   const colliders = [];
@@ -1041,20 +1054,28 @@ function createCampusCanteen() {
     addCanteenTableSet(group, colliders, localSeats, -10.0, floorY, tz, mats);
   }
 
-  // Night PointLights (Veranda + Grand Dining Hall) — identical lighting system
-  for (const [lx, ly, lz, intensity] of [
-    [-7.5, floorY + 3.2, -6.0, 10.5],
-    [-7.5, floorY + 3.2, 6.0, 10.5],
-    [5.0, floorY + 4.1, -6.2, 10.5],
-    [5.0, floorY + 4.1, 6.2, 10.5],
-    [12.0, floorY + 4.1, -6.2, 10.0],
-    [12.0, floorY + 4.1, 6.2, 10.0],
-  ]) {
-    const pt = new THREE.PointLight(0xffb347, 0, 26, 1.5);
+  // Night PointLights (Veranda + Grand Dining Hall) — scaled for mobile WebGL performance
+  const canteenLightSpecs = lowPower
+    ? [
+        [-6.5, floorY + 3.4, 0, 12.0, 32],
+        [9.0, floorY + 4.1, 0, 12.0, 32],
+      ]
+    : [
+        [-7.5, floorY + 3.2, -6.0, 10.5, 26],
+        [-7.5, floorY + 3.2, 6.0, 10.5, 26],
+        [5.0, floorY + 4.1, -6.2, 10.5, 26],
+        [5.0, floorY + 4.1, 6.2, 10.5, 26],
+        [12.0, floorY + 4.1, -6.2, 10.0, 26],
+        [12.0, floorY + 4.1, 6.2, 10.0, 26],
+      ];
+  for (const [lx, ly, lz, intensity, range] of canteenLightSpecs) {
+    const pt = new THREE.PointLight(0xffb347, 0, range, 1.5);
     pt.position.set(lx, ly, lz);
     group.add(pt);
     nightLights.push({ light: pt, maxIntensity: intensity });
   }
+
+  batchGroupMeshes(group, { forceNoCastShadow: lowPower });
 
   group.updateMatrixWorld(true);
   const seats = transformLocalSeats(group, localSeats);
@@ -1081,9 +1102,9 @@ function createCampusCanteen() {
   };
 }
 
-export function createCanteenAndCafe({ createAvatar }) {
-  const cafe = createCampusCafe({ createAvatar });
-  const canteen = createCampusCanteen();
+export function createCanteenAndCafe({ createAvatar, lowPower = false }) {
+  const cafe = createCampusCafe({ createAvatar, lowPower });
+  const canteen = createCampusCanteen({ lowPower });
 
   function updateLighting(nightFactor, lampColor) {
     const glow = Math.max(0, Math.min(1, nightFactor));

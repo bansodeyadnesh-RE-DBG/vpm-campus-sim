@@ -22,7 +22,9 @@ import {
   createFootpathTexture,
   createBoundaryWallTexture,
   createLabelSprite,
+  setTextureAnisotropy,
 } from './textures.js';
+import { batchGroupMeshes } from './meshBatcher.js';
 import {
   createBrimsFountain,
   createBrimsEntrance,
@@ -78,11 +80,25 @@ const camera = new THREE.PerspectiveCamera(
 );
 camera.position.set(140, 140, 180);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const isMobileDevice =
+  typeof window !== 'undefined' &&
+  (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+setTextureAnisotropy(isMobileDevice ? 2 : 4);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias: !isMobileDevice,
+  powerPreference: 'high-performance',
+  stencil: false,
+});
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setPixelRatio(
+  isMobileDevice
+    ? Math.min(window.devicePixelRatio || 1, 1.15)
+    : Math.min(window.devicePixelRatio || 1, 1.75)
+);
+renderer.shadowMap.enabled = !isMobileDevice;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.04;
 document.body.appendChild(renderer.domElement);
@@ -272,7 +288,7 @@ scene.add(
         float fbm(vec2 p) {
           float v = 0.0;
           float a = 0.5;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < ${isMobileDevice ? 2 : 4}; i++) {
             v += a * noise2(p);
             p = p * 2.05 + vec2(13.1, 7.7);
             a *= 0.5;
@@ -388,8 +404,8 @@ scene.add(hemiLight);
 
 const sun = new THREE.DirectionalLight(0xffe8c2, 1.6);
 sun.position.set(230, 145, 130);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.castShadow = !isMobileDevice;
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.03;
 sun.shadow.camera.near = 20;
@@ -561,6 +577,7 @@ const sportsFloodlightMat = new THREE.MeshStandardMaterial({
 });
 const sportsFieldLights = [];
 const boundaryWallBaseTex = createBoundaryWallTexture();
+const boundaryWallMat = new THREE.MeshStandardMaterial({ map: boundaryWallBaseTex, roughness: 0.9 });
 const boundaryPillarMat = new THREE.MeshStandardMaterial({ color: 0xcdc4b2, roughness: 0.88 });
 const boundaryCapMat = new THREE.MeshStandardMaterial({ color: 0x9c9588, roughness: 0.85 });
 const boundaryFenceMat = new THREE.MeshStandardMaterial({
@@ -1101,7 +1118,7 @@ function addSportsTurfMarkings(fp) {
       markings.add(fixture);
 
       const floodlightHalo = new THREE.Mesh(
-        new THREE.SphereGeometry(3.4, 16, 12),
+        new THREE.SphereGeometry(3.4, isMobileDevice ? 10 : 16, isMobileDevice ? 8 : 12),
         sportsHaloMat
       );
       floodlightHalo.position.set(x, 11.1, z);
@@ -1109,11 +1126,19 @@ function addSportsTurfMarkings(fp) {
       markings.add(floodlightHalo);
       sportsHaloMeshes.push(floodlightHalo);
 
-      const floodlight = new THREE.PointLight(0xffc36a, 0, 68, 2);
-      floodlight.position.set(x, 10.8, z);
-      markings.add(floodlight);
-      sportsFieldLights.push(floodlight);
+      if (!isMobileDevice) {
+        const floodlight = new THREE.PointLight(0xffc36a, 0, 68, 2);
+        floodlight.position.set(x, 10.8, z);
+        markings.add(floodlight);
+        sportsFieldLights.push(floodlight);
+      }
     }
+  }
+  if (isMobileDevice) {
+    const centralFlood = new THREE.PointLight(0xffc36a, 0, 110, 1.5);
+    centralFlood.position.set(0, 11.2, 0);
+    markings.add(centralFlood);
+    sportsFieldLights.push(centralFlood);
   }
 }
 
@@ -1352,6 +1377,7 @@ function hashString(str) {
 }
 
 function addRoofDetails(outerXZ, height, trimMat, hasTanks) {
+  const roofGroup = new THREE.Group();
   for (let i = 0; i < outerXZ.length - 1; i++) {
     const a = outerXZ[i], b = outerXZ[i + 1];
     const dx = b.x - a.x, dz = b.z - a.z;
@@ -1361,9 +1387,9 @@ function addRoofDetails(outerXZ, height, trimMat, hasTanks) {
     const wall = new THREE.Mesh(new THREE.BoxGeometry(len + 0.2, 0.85, 0.35), trimMat);
     wall.position.set((a.x + b.x) / 2, height + 0.38, (a.z + b.z) / 2);
     wall.rotation.y = -Math.atan2(dz, dx);
-    wall.castShadow = true;
+    wall.castShadow = !isMobileDevice;
     wall.receiveShadow = true;
-    scene.add(wall);
+    roofGroup.add(wall);
   }
 
   let cx = 0, cz = 0;
@@ -1374,19 +1400,21 @@ function addRoofDetails(outerXZ, height, trimMat, hasTanks) {
   if (pointInRing(cx, cz, outerXZ)) {
     const stairBox = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 3.6), trimMat);
     stairBox.position.set(cx, height + 1.3, cz);
-    stairBox.castShadow = true;
-    scene.add(stairBox);
+    stairBox.castShadow = !isMobileDevice;
+    roofGroup.add(stairBox);
 
     if (hasTanks) {
       const tankMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
       for (const offset of [-1.2, 1.2]) {
-        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.4, 12), tankMat);
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.4, 10), tankMat);
         tank.position.set(cx + offset, height + 3.3, cz);
-        tank.castShadow = true;
-        scene.add(tank);
+        tank.castShadow = !isMobileDevice;
+        roofGroup.add(tank);
       }
     }
   }
+  batchGroupMeshes(roofGroup, { forceNoCastShadow: isMobileDevice });
+  scene.add(roofGroup);
 }
 
 // --- Smooth Level Roads & Roundabout Detection ---
@@ -1872,7 +1900,7 @@ function fillNullSamples(arr, fallback) {
   return out;
 }
 
-// Build realistic masonry + pillar + top iron fence compound wall with solid colliders
+// Build realistic masonry + pillar + top iron fence compound wall with solid colliders (batched for mobile FPS!)
 function buildCompoundWallChain(points, name = 'Boundary Wall') {
   if (!points || points.length < 2) return;
   const wallGroup = new THREE.Group();
@@ -1880,6 +1908,8 @@ function buildCompoundWallChain(points, name = 'Boundary Wall') {
   const wallH = BOUNDARY_CONFIG.wallHeight;
   const fenceH = BOUNDARY_CONFIG.fenceHeight;
   const pillarStep = BOUNDARY_CONFIG.pillarSpacing;
+  const picketMatrices = [];
+  const dummy = new THREE.Object3D();
 
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i], b = points[i + 1];
@@ -1893,22 +1923,23 @@ function buildCompoundWallChain(points, name = 'Boundary Wall') {
     const midZ = (a.z + b.z) / 2;
     const angle = -Math.atan2(dz, dx);
 
-    const wallTex = boundaryWallBaseTex.clone();
-    wallTex.needsUpdate = true;
-    wallTex.repeat.set(Math.max(1, len / 3.2), 1);
-    const panelMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 });
-
-    const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(len, wallH, 0.38), panelMat);
+    const wallGeo = new THREE.BoxGeometry(len, wallH, 0.38);
+    const repeatX = Math.max(1, len / 3.2);
+    const uvAttr = wallGeo.attributes.uv;
+    for (let u = 0; u < uvAttr.count; u++) {
+      uvAttr.setX(u, uvAttr.getX(u) * repeatX);
+    }
+    const wallMesh = new THREE.Mesh(wallGeo, boundaryWallMat);
     wallMesh.position.set(midX, wallH / 2, midZ);
     wallMesh.rotation.y = angle;
-    wallMesh.castShadow = true;
+    wallMesh.castShadow = !isMobileDevice;
     wallMesh.receiveShadow = true;
     wallGroup.add(wallMesh);
 
     const coping = new THREE.Mesh(new THREE.BoxGeometry(len + 0.08, 0.14, 0.5), boundaryCapMat);
     coping.position.set(midX, wallH + 0.07, midZ);
     coping.rotation.y = angle;
-    coping.castShadow = true;
+    coping.castShadow = !isMobileDevice;
     wallGroup.add(coping);
 
     const topRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.07), boundaryFenceMat);
@@ -1934,7 +1965,7 @@ function buildCompoundWallChain(points, name = 'Boundary Wall') {
       );
       pillar.position.set(px, (wallH + 0.28) / 2, pz);
       pillar.rotation.y = angle;
-      pillar.castShadow = true;
+      pillar.castShadow = !isMobileDevice;
       pillar.receiveShadow = true;
       wallGroup.add(pillar);
 
@@ -1945,25 +1976,29 @@ function buildCompoundWallChain(points, name = 'Boundary Wall') {
     }
 
     const picketCount = Math.floor(len / 0.65);
-    if (picketCount > 0) {
-      const dummy = new THREE.Object3D();
-      const picketInst = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(0.04, fenceH, 0.04),
-        boundaryFenceMat,
-        picketCount
-      );
-      for (let p = 0; p < picketCount; p++) {
-        const t = (p + 0.5) / picketCount;
-        dummy.position.set(a.x + dx * t, wallH + fenceH / 2 + 0.06, a.z + dz * t);
-        dummy.rotation.set(0, angle, 0);
-        dummy.updateMatrix();
-        picketInst.setMatrixAt(p, dummy.matrix);
-      }
-      wallGroup.add(picketInst);
+    for (let p = 0; p < picketCount; p++) {
+      const t = (p + 0.5) / picketCount;
+      dummy.position.set(a.x + dx * t, wallH + fenceH / 2 + 0.06, a.z + dz * t);
+      dummy.rotation.set(0, angle, 0);
+      dummy.updateMatrix();
+      picketMatrices.push(dummy.matrix.clone());
     }
 
     registerWallSegmentCollider(a.x, a.z, b.x, b.z, 0.32);
   }
+
+  batchGroupMeshes(wallGroup, { forceNoCastShadow: isMobileDevice });
+
+  if (picketMatrices.length > 0) {
+    const picketInst = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.04, fenceH, 0.04),
+      boundaryFenceMat,
+      picketMatrices.length
+    );
+    picketMatrices.forEach((mat, idx) => picketInst.setMatrixAt(idx, mat));
+    wallGroup.add(picketInst);
+  }
+
   boundaryWallsGroup.add(wallGroup);
 }
 
@@ -2577,7 +2612,9 @@ function populateEnvironment() {
   const shadeTrees = [];
   const palmTrees = [];
 
-  for (let i = 0; i < 1600 && shadeTrees.length < 280; i++) {
+  const maxShade = isMobileDevice ? 140 : 280;
+  const maxPalms = isMobileDevice ? 40 : 75;
+  for (let i = 0; i < 1600 && shadeTrees.length < maxShade; i++) {
     const x = (rng() - 0.5) * 620;
     const z = (rng() - 0.5) * 620;
     if (Math.hypot(x, z) > 330) continue;
@@ -2590,7 +2627,7 @@ function populateEnvironment() {
 
     const nearWater = pointInAnyFootprint(x, z, waterFootprints, 12.0);
     const scale = 0.8 + rng() * 0.65;
-    if (nearWater && palmTrees.length < 75 && rng() < 0.55) {
+    if (nearWater && palmTrees.length < maxPalms && rng() < 0.55) {
       palmTrees.push({ x, z, scale, rot: rng() * Math.PI * 2 });
     } else {
       shadeTrees.push({ x, z, scale, rot: rng() * Math.PI * 2 });
@@ -2727,14 +2764,15 @@ function populateEnvironment() {
       lampBulbMat,
       validLamps.length
     );
-    lampHaloInst = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(2.85, 18, 14),
-      lampHaloMat,
-      validLamps.length
+    const lampHaloMesh = new THREE.SphereGeometry(
+      2.85,
+      isMobileDevice ? 10 : 18,
+      isMobileDevice ? 8 : 14
     );
+    lampHaloInst = new THREE.InstancedMesh(lampHaloMesh, lampHaloMat, validLamps.length);
     lampHaloInst.frustumCulled = false;
     lampHaloInst.visible = false;
-    poleInst.castShadow = true;
+    poleInst.castShadow = !isMobileDevice;
 
     validLamps.forEach((l, idx) => {
       dummy.position.set(l.x, 2.7, l.z);
@@ -2750,7 +2788,7 @@ function populateEnvironment() {
     });
     scene.add(poleInst, bulbInst, lampHaloInst);
 
-    const lightCount = Math.min(14, validLamps.length);
+    const lightCount = Math.min(isMobileDevice ? 2 : 10, validLamps.length);
     for (let i = 0; i < lightCount; i++) {
       const lampIndex =
         lightCount === 1
@@ -3006,11 +3044,10 @@ async function loadCampus() {
 
         polytechnicInteriorSystem = createPolytechnicInteriorSystem({
           rings: poly,
-          outer: fp.outer,
           bestEdge,
           buildShape,
           floorHeight: FLOOR_HEIGHT,
-          createLabelSprite,
+          lowPower: isMobileDevice,
         });
         scene.add(polytechnicInteriorSystem.interiorGroup, ...polytechnicInteriorSystem.slabMeshes);
         registerGroupBoxColliders(
@@ -3035,7 +3072,7 @@ async function loadCampus() {
 
   placeHeroLandmarksAndBoundary(axis, gate2Record);
 
-  bistroSystem = createCanteenAndCafe({ createAvatar });
+  bistroSystem = createCanteenAndCafe({ createAvatar, lowPower: isMobileDevice });
   const { cafe, canteen } = bistroSystem;
   scene.add(cafe.group, canteen.group);
   registerGroupBoxColliders(cafe.group, cafe.colliders);
@@ -3924,6 +3961,18 @@ function animate() {
   updatePlayer(dt);
   multiplayer.update(dt);
   updateCameraForStructure();
+  if (polytechnicInteriorSystem) {
+    const cullRadius = isMobileDevice ? 72 : 115;
+    const polyDistPlayer = Math.hypot(player.position.x - 44, player.position.z + 55);
+    const polyDistCam = Math.hypot(camera.position.x - 44, camera.position.z + 55);
+    const showInterior = polyDistPlayer < cullRadius || polyDistCam < cullRadius;
+    if (polytechnicInteriorSystem.interiorGroup.visible !== showInterior) {
+      polytechnicInteriorSystem.interiorGroup.visible = showInterior;
+      for (const slab of polytechnicInteriorSystem.slabMeshes) {
+        slab.visible = showInterior;
+      }
+    }
+  }
   controls.update();
   renderer.render(scene, camera);
 }
