@@ -8,6 +8,7 @@ export function createMobileControls({
   onShop,
   onCycleTime,
   onToggleFreeCam,
+  onOpenSettings,
   onLookDelta,
   onPinchZoom,
   isBlocked,
@@ -27,6 +28,7 @@ export function createMobileControls({
   const chatPanelEl = document.getElementById('mpChat');
   const fullscreenBtnEl = document.getElementById('mobileFullscreenBtn');
   const hideHudBtnEl = document.getElementById('mobileHideHudBtn');
+  const settingsBtnEl = document.getElementById('mobileSettingsBtn');
   const restoreHudBtnEl = document.getElementById('mobileHudRestoreBtn');
 
   let joyPointerId = null;
@@ -257,6 +259,13 @@ export function createMobileControls({
   restoreHudBtnEl?.addEventListener('click', (e) => {
     e.stopPropagation();
     document.body.classList.remove('clean-hud');
+  });
+
+  settingsBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    drawerEl.classList.remove('open');
+    placesBtnEl.classList.remove('active');
+    onOpenSettings?.();
   });
 
   // Close teleport drawer if tapping elsewhere on canvas

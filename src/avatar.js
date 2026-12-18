@@ -460,13 +460,22 @@ export function applyAvatarSeed(avatar, seedStr, shirtColor, gender = 'male') {
 
   const traits = getTraitsForSeed(seedStr, gender);
   skinMat.color.set(traits.skinHex);
+  skinMat.emissive.set(traits.skinHex);
   hairMat.color.set(traits.hairHex);
+  hairMat.emissive.set(traits.hairHex);
+  shirtMat.emissive.copy(shirtMat.color);
   pantsMat.color.set(traits.hasSkirt ? traits.skinHex : traits.pantsHex);
-  if (skirtMat) skirtMat.color.set(traits.skirtHex);
+  pantsMat.emissive.copy(pantsMat.color);
+  if (skirtMat) {
+    skirtMat.color.set(traits.skirtHex);
+    skirtMat.emissive.set(traits.skirtHex);
+  }
   if (skirtMesh) skirtMesh.visible = traits.hasSkirt;
   if (accentMat) accentMat.color.setHex(traits.accentHex);
 
-  faceMat.map = getFaceTexture(traits);
+  const faceTex = getFaceTexture(traits);
+  faceMat.map = faceTex;
+  faceMat.emissiveMap = faceTex;
   faceMat.needsUpdate = true;
 
   if (avatar.userData.hair) head.remove(avatar.userData.hair);
@@ -493,21 +502,53 @@ export function createAvatar({
   const root = new THREE.Group();
   const traits = getTraitsForSeed(seed, gender);
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: traits.skinHex, roughness: 0.62 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.68 });
-  const collarMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: traits.skinHex,
+    emissive: new THREE.Color(traits.skinHex),
+    emissiveIntensity: 0.16,
+    roughness: 0.62,
+  });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: shirtColor,
+    emissive: new THREE.Color(shirtColor),
+    emissiveIntensity: 0.12,
+    roughness: 0.68,
+  });
+  const collarMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: new THREE.Color(0xdbeafe),
+    emissiveIntensity: 0.14,
+    roughness: 0.72,
+  });
+  const pantsHex = traits.hasSkirt ? traits.skinHex : traits.pantsHex;
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: traits.hasSkirt ? traits.skinHex : traits.pantsHex,
+    color: pantsHex,
+    emissive: new THREE.Color(pantsHex),
+    emissiveIntensity: 0.12,
     roughness: 0.8,
   });
-  const skirtMat = new THREE.MeshStandardMaterial({ color: traits.skirtHex, roughness: 0.72 });
+  const skirtMat = new THREE.MeshStandardMaterial({
+    color: traits.skirtHex,
+    emissive: new THREE.Color(traits.skirtHex),
+    emissiveIntensity: 0.12,
+    roughness: 0.72,
+  });
   const bagMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.76 });
   const accentMat = new THREE.MeshStandardMaterial({ color: traits.accentHex, roughness: 0.5 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: traits.hairHex, roughness: 0.78 });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: traits.hairHex,
+    emissive: new THREE.Color(traits.hairHex),
+    emissiveIntensity: 0.12,
+    roughness: 0.78,
+  });
   const soleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.68 });
+  const faceTex = getFaceTexture(traits);
   const faceMat = new THREE.MeshStandardMaterial({
-    map: getFaceTexture(traits),
+    map: faceTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: faceTex,
+    emissiveIntensity: 0.22,
     roughness: 0.58,
   });
 

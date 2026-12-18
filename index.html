@@ -93,20 +93,117 @@
       }
       #pauseMenu.visible { display: grid; }
       #pauseMenu section {
-        min-width: 280px;
-        padding: 28px 32px;
+        width: min(460px, 94vw);
+        max-height: 90dvh;
+        overflow-y: auto;
+        padding: 20px 22px;
         border: 1px solid rgba(148, 163, 184, 0.35);
         border-radius: 14px;
         background: rgba(15, 23, 42, 0.96);
         text-align: center;
       }
-      #pauseMenu h1 { margin-bottom: 8px; font-size: 24px; }
-      #pauseMenu p { margin: 8px 0 16px; color: #cbd5e1; font-size: 13px; }
+      #pauseMenu h1 { margin-bottom: 4px; font-size: 22px; }
+      #pauseMenu p { margin: 6px 0 12px; color: #cbd5e1; font-size: 12px; }
       .pause-actions {
         display: flex;
         justify-content: center;
         gap: 10px;
       }
+      .gfx-panel {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid rgba(148, 163, 184, 0.25);
+        text-align: left;
+      }
+      .gfx-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      .gfx-header h2 {
+        font-size: 14px;
+        color: #fde68a;
+      }
+      #gfxResetBtn {
+        background: #334155;
+        color: #e2e8f0;
+        border: 0;
+        border-radius: 6px;
+        padding: 4px 9px;
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .gfx-presets {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 5px;
+        margin-bottom: 10px;
+      }
+      .gfx-preset-btn {
+        background: rgba(30, 41, 59, 0.9);
+        color: #cbd5e1;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 7px;
+        padding: 6px 4px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .gfx-preset-btn.active {
+        background: #2563eb;
+        border-color: #93c5fd;
+        color: #ffffff;
+      }
+      .gfx-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 9px 12px;
+      }
+      @media (max-width: 480px) {
+        .gfx-grid { grid-template-columns: 1fr; }
+      }
+      .gfx-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 11.5px;
+        color: #e2e8f0;
+      }
+      .gfx-row-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .gfx-val {
+        color: #93c5fd;
+        font-weight: 700;
+      }
+      .gfx-row input[type="range"] {
+        width: 100%;
+        accent-color: #38bdf8;
+        cursor: pointer;
+      }
+      .gfx-row select {
+        background: rgba(2, 6, 23, 0.78);
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 6px;
+        padding: 4px 6px;
+        font: inherit;
+        font-size: 11.5px;
+      }
+      .gfx-check-row {
+        margin-top: 9px;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        color: #cbd5e1;
+      }
+      .gfx-check-row input { accent-color: #22c55e; }
       #resumeButton, #editAvatarButton, #mpJoinButton, #mpChatSendBtn {
         padding: 9px 18px;
         border: 0;
@@ -755,6 +852,7 @@
         <button id="mobileChatBtn" class="mobile-pill-btn" type="button">Chat</button>
         <button id="mobileFullscreenBtn" class="mobile-pill-btn" type="button">⛶ Full</button>
         <button id="mobileHideHudBtn" class="mobile-pill-btn" type="button">Hide UI</button>
+        <button id="mobileSettingsBtn" class="mobile-pill-btn" type="button">⚙</button>
       </div>
       <div id="mobileActionPad">
         <button id="mobileShopBtn" class="mobile-action-btn" type="button">Shop</button>
@@ -768,13 +866,81 @@
     </div>
     <div id="pauseMenu" aria-hidden="true">
       <section role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
-        <h1 id="pauseTitle">Paused</h1>
-        <p>Mouse released. Resume to continue playing.</p>
+        <h1 id="pauseTitle">Paused & Settings</h1>
+        <p>Tune graphics or customize your avatar.</p>
         <div class="pause-actions">
           <button id="resumeButton" type="button">Resume</button>
           <button id="editAvatarButton" type="button">Edit Avatar</button>
         </div>
-        <p id="pauseStatus" aria-live="polite">Click Resume to capture the mouse.</p>
+        <div class="gfx-panel" aria-label="Graphics settings">
+          <div class="gfx-header">
+            <h2>Graphics Settings</h2>
+            <button id="gfxResetBtn" type="button">Reset Default</button>
+          </div>
+          <div class="gfx-presets" role="group" aria-label="Graphics quality presets">
+            <button class="gfx-preset-btn active" type="button" data-gfx-preset="default">Default</button>
+            <button class="gfx-preset-btn" type="button" data-gfx-preset="low">Low</button>
+            <button class="gfx-preset-btn" type="button" data-gfx-preset="balanced">Medium</button>
+            <button class="gfx-preset-btn" type="button" data-gfx-preset="high">High</button>
+            <button class="gfx-preset-btn" type="button" data-gfx-preset="ultra">Ultra</button>
+          </div>
+          <div class="gfx-grid">
+            <label class="gfx-row">
+              <div class="gfx-row-top"><span>Resolution Scale</span><span id="gfxResolutionVal" class="gfx-val">1.00x</span></div>
+              <input id="gfxResolutionInput" type="range" min="0.6" max="2.0" step="0.05" value="1.35" />
+            </label>
+            <label class="gfx-row">
+              <div class="gfx-row-top"><span>Night & Scene Brightness</span><span id="gfxBrightnessVal" class="gfx-val">100%</span></div>
+              <input id="gfxBrightnessInput" type="range" min="0.6" max="1.8" step="0.05" value="1.0" />
+            </label>
+            <label class="gfx-row">
+              <div class="gfx-row-top"><span>Lights & Lamp Glow</span><span id="gfxGlowVal" class="gfx-val">100%</span></div>
+              <input id="gfxGlowInput" type="range" min="0.4" max="1.8" step="0.05" value="1.0" />
+            </label>
+            <label class="gfx-row">
+              <div class="gfx-row-top"><span>Tree & Foliage Density</span><span id="gfxFoliageVal" class="gfx-val">100%</span></div>
+              <input id="gfxFoliageInput" type="range" min="25" max="100" step="5" value="100" />
+            </label>
+            <label class="gfx-row">
+              <div class="gfx-row-top"><span>View & Interior Distance</span><span id="gfxViewDistVal" class="gfx-val">100%</span></div>
+              <input id="gfxViewDistInput" type="range" min="40" max="130" step="5" value="100" />
+            </label>
+            <label class="gfx-row">
+              <div class="gfx-row-top"><span>Sky Cloud Detail</span><span id="gfxCloudVal" class="gfx-val">High</span></div>
+              <input id="gfxCloudInput" type="range" min="1" max="4" step="1" value="3" />
+            </label>
+            <label class="gfx-row">
+              <span>Shadow Quality</span>
+              <select id="gfxShadowMode">
+                <option value="off">Off (Fastest)</option>
+                <option value="512">Low (512)</option>
+                <option value="1024">Medium (1024)</option>
+                <option value="2048">Ultra (2048)</option>
+              </select>
+            </label>
+            <label class="gfx-row">
+              <span>Dynamic Point Lights</span>
+              <select id="gfxLightsMode">
+                <option value="minimal">Minimal (Eco)</option>
+                <option value="balanced">Balanced</option>
+                <option value="full">Full (Max Quality)</option>
+              </select>
+            </label>
+            <label class="gfx-row">
+              <span>Shadow Update Rate</span>
+              <select id="gfxShadowRate">
+                <option value="static">Static (Baked)</option>
+                <option value="throttled">Balanced</option>
+                <option value="smooth">Smooth (60Hz)</option>
+              </select>
+            </label>
+          </div>
+          <label class="gfx-check-row">
+            <input id="gfxAutoFps" type="checkbox" checked />
+            <span>Auto FPS Guard (auto-scales down if laggy)</span>
+          </label>
+        </div>
+        <p id="pauseStatus" aria-live="polite">Click Resume to continue.</p>
       </section>
     </div>
     <div id="stationeryModal" aria-hidden="true">

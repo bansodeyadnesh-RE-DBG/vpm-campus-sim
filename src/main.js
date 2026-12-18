@@ -38,6 +38,10 @@ import { createPolytechnicInteriorSystem } from './polytechnicInterior.js';
 import { createAvatar, applyAvatarSeed, setAvatarSeatedPose } from './avatar.js';
 import { createMultiplayerManager } from './multiplayer.js';
 import { createMobileControls } from './mobileControls.js';
+import {
+  createGraphicsSettingsController,
+  loadSavedGraphicsConfig,
+} from './graphicsSettings.js';
 
 // Campus center (Jnanadweepa, Thane West)
 const ORIGIN = { lat: 19.1897, lon: 72.9805 };
@@ -88,17 +92,15 @@ const isMobileDevice =
     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
 setTextureAnisotropy(4);
 
-const initialPixelRatio = isMobileDevice
-  ? Math.min(window.devicePixelRatio || 1, 1.45)
-  : Math.min(window.devicePixelRatio || 1, 1.35);
+let activeGraphics = loadSavedGraphicsConfig(isMobileDevice, window.devicePixelRatio || 1);
 const renderer = new THREE.WebGLRenderer({
   antialias: !isMobileDevice,
   powerPreference: 'high-performance',
   stencil: false,
 });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(initialPixelRatio);
-renderer.shadowMap.enabled = !isMobileDevice;
+renderer.setPixelRatio(activeGraphics.resolutionScale);
+renderer.shadowMap.enabled = activeGraphics.shadowMode !== 'off';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -163,10 +165,19 @@ function pauseGame() {
   document.body.classList.remove('playing');
   pauseMenuEl.classList.add('visible');
   pauseMenuEl.setAttribute('aria-hidden', 'false');
-  pauseStatusEl.textContent = 'Click Resume to capture the mouse and continue.';
+  pauseStatusEl.textContent = isMobileDevice
+    ? 'Adjust graphics or tap Resume to continue.'
+    : 'Click Resume to capture the mouse and continue.';
   if (document.pointerLockElement === renderer.domElement) {
     document.exitPointerLock();
   }
+}
+
+function resumeGame() {
+  paused = false;
+  pauseMenuEl.classList.remove('visible');
+  pauseMenuEl.setAttribute('aria-hidden', 'true');
+  if (!isMobileDevice) requestMouseCapture();
 }
 
 renderer.domElement.addEventListener('pointerdown', (event) => {
@@ -222,7 +233,7 @@ document.addEventListener('pointerlockerror', () => {
   pauseStatusEl.textContent = 'Mouse capture failed. Click Resume to retry.';
 });
 
-resumeButtonEl.addEventListener('click', requestMouseCapture);
+resumeButtonEl.addEventListener('click', resumeGame);
 
 // --- Atmospheric Sky Dome & IBL Environment ---
 const skyUniforms = {
@@ -237,6 +248,7 @@ const skyUniforms = {
   cloudColor: { value: new THREE.Color(0xfff7ed) },
   cloudOpacity: { value: 0.34 },
   starIntensity: { value: 0.0 },
+  uCloudSteps: { value: activeGraphics.cloudDetail },
   time: { value: 0.0 },
 };
 
@@ -267,6 +279,7 @@ scene.add(
         uniform vec3 cloudColor;
         uniform float cloudOpacity;
         uniform float starIntensity;
+        uniform float uCloudSteps;
         uniform float time;
         varying vec3 vWorldPos;
 
@@ -290,7 +303,8 @@ scene.add(
         float fbm(vec2 p) {
           float v = 0.0;
           float a = 0.5;
-          for (int i = 0; i < ${isMobileDevice ? 3 : 4}; i++) {
+          for (int i = 0; i < 4; i++) {
+            if (float(i) >= uCloudSteps) break;
             v += a * noise2(p);
             p = p * 2.05 + vec2(13.1, 7.7);
             a *= 0.5;
@@ -404,10 +418,11 @@ function getPresetEnvMap(idx) {
 const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x5c6958, 0.85);
 scene.add(hemiLight);
 
+const initialShadowSize = activeGraphics.shadowMode === 'off' ? 1024 : Number(activeGraphics.shadowMode);
 const sun = new THREE.DirectionalLight(0xffe8c2, 1.6);
 sun.position.set(230, 145, 130);
-sun.castShadow = !isMobileDevice;
-sun.shadow.mapSize.set(1024, 1024);
+sun.castShadow = activeGraphics.shadowMode !== 'off';
+sun.shadow.mapSize.set(initialShadowSize, initialShadowSize);
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.03;
 sun.shadow.camera.near = 20;
@@ -569,6 +584,7 @@ function createGlowHaloMaterial(initialColor = 0xffb347) {
 const lampHaloMat = createGlowHaloMaterial(0xffd594);
 const sportsHaloMat = createGlowHaloMaterial(0xffc36a);
 let lampHaloInst = null;
+const foliageGroups = [];
 const sportsHaloMeshes = [];
 const campusLampLights = [];
 const sportsFloodlightMat = new THREE.MeshStandardMaterial({
@@ -2633,6 +2649,11 @@ function populateEnvironment() {
       crown2Inst.setMatrixAt(idx, dummy.matrix);
     });
     scene.add(trunkInst, crown1Inst, crown2Inst);
+    foliageGroups.push(
+      { mesh: trunkInst, fullCount: shadeTrees.length },
+      { mesh: crown1Inst, fullCount: shadeTrees.length },
+      { mesh: crown2Inst, fullCount: shadeTrees.length }
+    );
   }
 
   function createPalmCrownGeometry() {
@@ -2694,6 +2715,10 @@ function populateEnvironment() {
       palmCrown.setMatrixAt(idx, dummy.matrix);
     });
     scene.add(palmTrunk, palmCrown);
+    foliageGroups.push(
+      { mesh: palmTrunk, fullCount: palmTrees.length },
+      { mesh: palmCrown, fullCount: palmTrees.length }
+    );
   }
 
   const validLamps = lampPositions.filter(
@@ -2738,7 +2763,7 @@ function populateEnvironment() {
     });
     scene.add(poleInst, bulbInst, lampHaloInst);
 
-    const lightCount = Math.min(isMobileDevice ? 4 : 6, validLamps.length);
+    const lightCount = Math.min(isMobileDevice ? 6 : 10, validLamps.length);
     for (let i = 0; i < lightCount; i++) {
       const lampIndex =
         lightCount === 1
@@ -3123,6 +3148,7 @@ async function loadCampus() {
   }
 
   populateEnvironment();
+  graphicsController.applyCurrent();
   applyTimeOfDay(timeIndex, true);
   renderer.shadowMap.needsUpdate = true;
 
@@ -3203,16 +3229,20 @@ function syncSceneFromTimeState() {
   skyUniforms.cloudOpacity.value = currentTimeState.cloudOpacity;
   skyUniforms.starIntensity.value = currentTimeState.starIntensity;
 
+  const bScale = activeGraphics.brightness;
+  const gScale = activeGraphics.glowIntensity;
+  const dScale = activeGraphics.viewDistance;
+
   scene.fog.color.copy(currentTimeState.fog);
-  scene.fog.near = currentTimeState.fogNear;
-  scene.fog.far = currentTimeState.fogFar;
+  scene.fog.near = currentTimeState.fogNear * dScale;
+  scene.fog.far = currentTimeState.fogFar * dScale;
 
   sun.color.copy(currentTimeState.sunColor);
-  sun.intensity = currentTimeState.sunIntensity;
+  sun.intensity = currentTimeState.sunIntensity * bScale;
   sun.position.copy(currentTimeState.sunPos);
 
   fillLight.color.copy(currentTimeState.fillColor);
-  fillLight.intensity = currentTimeState.fillIntensity;
+  fillLight.intensity = currentTimeState.fillIntensity * bScale;
   fillLight.position.set(
     -currentTimeState.sunPos.x,
     Math.max(80, currentTimeState.sunPos.y * 0.6),
@@ -3221,47 +3251,47 @@ function syncSceneFromTimeState() {
 
   hemiLight.color.copy(currentTimeState.hemiSky);
   hemiLight.groundColor.copy(currentTimeState.hemiGround);
-  hemiLight.intensity = currentTimeState.hemiIntensity;
+  hemiLight.intensity = currentTimeState.hemiIntensity * bScale;
 
   waterMat.color.copy(currentTimeState.waterColor);
-  scene.environmentIntensity = currentTimeState.envIntensity;
-  renderer.toneMappingExposure = currentTimeState.exposure;
+  scene.environmentIntensity = currentTimeState.envIntensity * (0.85 + 0.15 * bScale);
+  renderer.toneMappingExposure = currentTimeState.exposure * (0.82 + 0.18 * bScale);
 
-  for (const wm of wallMatList) wm.emissiveIntensity = currentTimeState.windowGlow;
+  for (const wm of wallMatList) wm.emissiveIntensity = currentTimeState.windowGlow * gScale;
 
   lampBulbMat.emissive.copy(currentTimeState.lampColor);
-  lampBulbMat.emissiveIntensity = currentTimeState.lampGlow;
+  lampBulbMat.emissiveIntensity = currentTimeState.lampGlow * gScale;
   lampHaloMat.uniforms.uColor.value.copy(currentTimeState.lampColor);
-  const haloOpacity = Math.min(0.95, Math.max(0, (currentTimeState.lampGlow - 0.15) * 0.45));
+  const haloOpacity = Math.min(0.95, Math.max(0, (currentTimeState.lampGlow * gScale - 0.15) * 0.45));
   lampHaloMat.uniforms.uOpacity.value = haloOpacity;
   if (lampHaloInst) lampHaloInst.visible = haloOpacity > 0.015;
 
   for (const light of campusLampLights) {
     light.color.copy(currentTimeState.lampColor);
-    light.intensity = currentTimeState.pathLightIntensity;
+    light.intensity = currentTimeState.pathLightIntensity * gScale;
   }
 
   sportsFloodlightMat.emissive.copy(currentTimeState.lampColor);
-  sportsFloodlightMat.emissiveIntensity = currentTimeState.sportsLampGlow;
+  sportsFloodlightMat.emissiveIntensity = currentTimeState.sportsLampGlow * gScale;
   sportsHaloMat.uniforms.uColor.value.copy(currentTimeState.lampColor);
-  const sportsHaloOpacity = Math.min(0.8, Math.max(0, (currentTimeState.sportsLampGlow - 0.15) * 0.35));
+  const sportsHaloOpacity = Math.min(0.8, Math.max(0, (currentTimeState.sportsLampGlow * gScale - 0.15) * 0.35));
   sportsHaloMat.uniforms.uOpacity.value = sportsHaloOpacity;
   for (const halo of sportsHaloMeshes) halo.visible = sportsHaloOpacity > 0.015;
   for (const light of sportsFieldLights) {
     light.color.copy(currentTimeState.lampColor);
-    light.intensity = currentTimeState.sportsLightIntensity;
+    light.intensity = currentTimeState.sportsLightIntensity * gScale;
   }
 
   if (bistroSystem) {
-    const nightFactor = Math.min(1, currentTimeState.windowGlow / 0.95);
+    const nightFactor = Math.min(1, (currentTimeState.windowGlow / 0.95) * gScale);
     bistroSystem.updateLighting(nightFactor, currentTimeState.lampColor);
   }
   stationerySystem?.updateLighting(
-    Math.min(1, currentTimeState.windowGlow / 0.9),
+    Math.min(1, (currentTimeState.windowGlow / 0.9) * gScale),
     currentTimeState.lampColor
   );
 
-  const polyNightFactor = Math.min(1, currentTimeState.windowGlow / 0.9);
+  const polyNightFactor = Math.min(1, (currentTimeState.windowGlow / 0.9) * gScale);
   polytechnicFrontageLighting?.(polyNightFactor, currentTimeState.lampColor);
   polytechnicInteriorSystem?.updateLighting(polyNightFactor, currentTimeState.lampColor);
 }
@@ -3677,6 +3707,7 @@ mobileControls = createMobileControls({
   onShop: openStationeryShop,
   onCycleTime: cycleTimeOfDay,
   onToggleFreeCam: toggleFreeCam,
+  onOpenSettings: pauseGame,
   onLookDelta: (dx, dy) => {
     pendingMouseDeltaX += dx;
     pendingMouseDeltaY += dy;
@@ -4039,21 +4070,63 @@ let fpsFrameCount = 0;
 let adaptiveTierApplied = false;
 let shadowTickCounter = 0;
 
+function applyPointLightTier(mode) {
+  const lampLimit =
+    mode === 'minimal' ? 2 : mode === 'full' ? campusLampLights.length : isMobileDevice ? 4 : 6;
+  campusLampLights.forEach((light, i) => {
+    light.visible = i < lampLimit;
+  });
+  sportsFieldLights.forEach((light, i) => {
+    light.visible = mode === 'minimal' ? i === 0 : true;
+  });
+}
+
+function applyGraphicsConfig(cfg) {
+  activeGraphics = cfg;
+  renderer.setPixelRatio(cfg.resolutionScale);
+
+  const wantsShadow = cfg.shadowMode !== 'off';
+  renderer.shadowMap.enabled = wantsShadow;
+  sun.castShadow = wantsShadow;
+  if (wantsShadow) {
+    const size = Number(cfg.shadowMode) || 1024;
+    if (sun.shadow.mapSize.width !== size) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapSize.set(size, size);
+    }
+    renderer.shadowMap.needsUpdate = true;
+  }
+
+  for (const { mesh, fullCount } of foliageGroups) {
+    mesh.count = Math.max(1, Math.round(fullCount * cfg.foliageDensity));
+  }
+  skyUniforms.uCloudSteps.value = cfg.cloudDetail;
+  applyPointLightTier(cfg.pointLightsMode);
+  syncSceneFromTimeState();
+}
+
+const graphicsController = createGraphicsSettingsController({
+  isMobile: isMobileDevice,
+  deviceDpr: window.devicePixelRatio || 1,
+  onApply: applyGraphicsConfig,
+});
+
 function animate() {
   requestAnimationFrame(animate);
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 0.05);
 
-  if (!adaptiveTierApplied) {
+  if (activeGraphics.autoFpsGuard && !adaptiveTierApplied) {
     fpsAccumTime += rawDt;
     fpsFrameCount += 1;
-    if (fpsAccumTime >= 1.6) {
+    if (fpsAccumTime >= 1.8) {
       const avgFps = fpsFrameCount / fpsAccumTime;
       if (isMobileDevice && avgFps < 22) {
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.12));
+        renderer.setPixelRatio(Math.min(activeGraphics.resolutionScale, 1.1));
         adaptiveTierApplied = true;
-      } else if (!isMobileDevice && avgFps < 28) {
-        renderer.setPixelRatio(1.0);
+      } else if (!isMobileDevice && avgFps < 26) {
+        renderer.setPixelRatio(Math.min(activeGraphics.resolutionScale, 1.0));
         renderer.shadowMap.enabled = false;
         adaptiveTierApplied = true;
       }
@@ -4071,7 +4144,12 @@ function animate() {
   updateTimeTransition(dt);
   if (renderer.shadowMap.enabled) {
     shadowTickCounter += 1;
-    if (timeTransition || (isLocalMoving && shadowTickCounter % 10 === 0)) {
+    const rate = activeGraphics.shadowRate;
+    if (
+      timeTransition ||
+      (rate === 'smooth' && isLocalMoving) ||
+      (rate === 'throttled' && isLocalMoving && shadowTickCounter % 10 === 0)
+    ) {
       renderer.shadowMap.needsUpdate = true;
     }
   }
@@ -4100,7 +4178,8 @@ function animate() {
   multiplayer.update(dt);
   updateCameraForStructure();
   if (polytechnicInteriorSystem) {
-    const cullRadius = isMobileDevice ? 72 : 115;
+    const baseRadius = isMobileDevice ? 72 : 115;
+    const cullRadius = baseRadius * activeGraphics.viewDistance;
     const polyDistPlayer = Math.hypot(player.position.x - 44, player.position.z + 55);
     const polyDistCam = Math.hypot(camera.position.x - 44, camera.position.z + 55);
     const showInterior = polyDistPlayer < cullRadius || polyDistCam < cullRadius;
