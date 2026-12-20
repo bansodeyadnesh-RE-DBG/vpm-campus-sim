@@ -130,13 +130,13 @@ export function queueCanvasTextureForCache(key, canvas) {
 
 function schedulePersistFlush() {
   if (persistTimer !== null) return;
-  const delay = typeof window !== 'undefined' ? 600 : 50;
+  const delay = typeof window !== 'undefined' ? 2400 : 50;
   persistTimer = setTimeout(() => {
     persistTimer = null;
     if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
       window.requestIdleCallback(() => {
         flushPendingTexturesToCache();
-      }, { timeout: 2500 });
+      }, { timeout: 4000 });
     } else {
       flushPendingTexturesToCache();
     }
@@ -173,8 +173,12 @@ export async function flushPendingTexturesToCache() {
       saved += 1;
       totalBytes += blob.size;
     }
-    // Yield briefly so mobile UI stays smooth while saving textures once
-    await new Promise((r) => setTimeout(r, 8));
+    // Yield generously between PNG encodes so first-visit movement stays smooth
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      await new Promise((r) => window.requestIdleCallback(r, { timeout: 180 }));
+    } else {
+      await new Promise((r) => setTimeout(r, 48));
+    }
   }
 
   const prevMeta = (await idbGet(db, META_KEY)) || { count: 0, bytes: 0 };

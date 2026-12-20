@@ -86,8 +86,8 @@ scene.fog = new THREE.Fog(0xdbeafe, 240, 720);
 const camera = new THREE.PerspectiveCamera(
   55,
   window.innerWidth / window.innerHeight,
-  0.45,
-  1400
+  0.65,
+  1250
 );
 camera.position.set(140, 140, 180);
 
@@ -95,7 +95,6 @@ const isMobileDevice =
   typeof window !== 'undefined' &&
   (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
-setTextureAnisotropy(4);
 
 let activeGraphics = loadSavedGraphicsConfig(isMobileDevice, window.devicePixelRatio || 1);
 const renderer = new THREE.WebGLRenderer({
@@ -103,6 +102,9 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance',
   stencil: false,
 });
+setTextureAnisotropy(
+  Math.min(isMobileDevice ? 4 : 8, renderer.capabilities.getMaxAnisotropy?.() || 4)
+);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(activeGraphics.resolutionScale);
 renderer.shadowMap.enabled = activeGraphics.shadowMode !== 'off';
@@ -364,7 +366,8 @@ scene.add(
 
           float sunDot = max(dot(dir, normalize(sunDir)), 0.0);
           float halo = pow(sunDot, sunHaloPower);
-          col += sunHaloColor * halo * 0.62;
+          float horizonBand = pow(sunDot, 2.2) * exp(-h * 5.2);
+          col += sunHaloColor * (halo * 0.68 + horizonBand * 0.28);
 
           float horizonMask = smoothstep(-0.04, 0.06, dir.y);
           float disc = smoothstep(sunDiscSize, sunDiscSize + 0.0009, sunDot) * horizonMask;
@@ -372,9 +375,12 @@ scene.add(
 
           if (dir.y > 0.02 && cloudOpacity > 0.01) {
             vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.15 + vec2(time * 0.0055, time * 0.0022);
-            float c = smoothstep(0.47, 0.82, fbm(cloudUv));
+            float n = fbm(cloudUv);
+            float c = smoothstep(0.46, 0.82, n);
+            float cloudRim = smoothstep(0.46, 0.72, n) * (1.0 - smoothstep(0.68, 0.92, n));
             float cloudFade = smoothstep(0.02, 0.22, dir.y);
-            vec3 tintedCloud = mix(cloudColor, sunHaloColor, halo * 0.45);
+            vec3 cloudBase = mix(midColor * 0.82, cloudColor, 0.68);
+            vec3 tintedCloud = mix(cloudBase, sunHaloColor, clamp(halo * 0.52 + cloudRim * 0.36 + horizonBand * 0.35, 0.0, 0.85));
             col = mix(col, tintedCloud, c * cloudOpacity * cloudFade);
           }
 
@@ -466,14 +472,14 @@ const sun = new THREE.DirectionalLight(0xffe8c2, 1.6);
 sun.position.set(230, 145, 130);
 sun.castShadow = activeGraphics.shadowMode !== 'off';
 sun.shadow.mapSize.set(initialShadowSize, initialShadowSize);
-sun.shadow.bias = -0.0002;
-sun.shadow.normalBias = 0.03;
-sun.shadow.camera.near = 20;
-sun.shadow.camera.far = 900;
-sun.shadow.camera.left = -320;
-sun.shadow.camera.right = 320;
-sun.shadow.camera.top = 320;
-sun.shadow.camera.bottom = -320;
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.09;
+sun.shadow.camera.near = 30;
+sun.shadow.camera.far = 780;
+sun.shadow.camera.left = -260;
+sun.shadow.camera.right = 260;
+sun.shadow.camera.top = 260;
+sun.shadow.camera.bottom = -260;
 scene.add(sun);
 
 const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.28);
@@ -545,30 +551,24 @@ const sportsTurfMat = new THREE.MeshStandardMaterial({
   map: createSportsTurfTexture(),
   roughness: 0.88,
 });
+const roadTex = createRoadTexture();
+roadTex.wrapT = THREE.ClampToEdgeWrapping;
 const roadMat = new THREE.MeshStandardMaterial({
-  map: createRoadTexture(),
-  roughness: 0.72,
-  metalness: 0.08,
-  envMapIntensity: 0.55,
-  polygonOffset: true,
-  polygonOffsetFactor: -1,
-  polygonOffsetUnits: -1,
+  map: roadTex,
+  roughness: 0.88,
+  metalness: 0.02,
+  envMapIntensity: 0.25,
 });
 const footpathTex = createFootpathTexture();
+footpathTex.wrapT = THREE.ClampToEdgeWrapping;
 const footpathMat = new THREE.MeshStandardMaterial({
   map: footpathTex,
-  roughness: 0.86,
+  roughness: 0.88,
   metalness: 0.02,
-  polygonOffset: true,
-  polygonOffsetFactor: -2,
-  polygonOffsetUnits: -2,
 });
 const roadCurbMat = new THREE.MeshStandardMaterial({
-  color: 0x94a3b8,
-  roughness: 0.9,
-  polygonOffset: true,
-  polygonOffsetFactor: 1,
-  polygonOffsetUnits: 1,
+  color: 0x9e9e99,
+  roughness: 0.92,
 });
 const footpathCurbMat = new THREE.MeshStandardMaterial({
   color: 0xd6cbb8,
@@ -1478,7 +1478,7 @@ function createPolylineRibbonGeometry(points, halfWidth, yHeight, tileLength = 3
       mx /= mLen;
       mz /= mLen;
       const dot = mx * nOutX + mz * nOutZ;
-      scale = Math.min(1.75, 1 / Math.max(0.45, dot));
+      scale = Math.min(1.45, 1 / Math.max(0.65, dot));
     }
 
     const p = points[i];
@@ -1512,9 +1512,56 @@ function createPolylineRibbonGeometry(points, halfWidth, yHeight, tileLength = 3
   return geo;
 }
 
+function buildRoadSegmentBoxes(pts, loopClosed, halfW) {
+  const boxes = [];
+  const limit = loopClosed ? pts.length : pts.length - 1;
+  for (let i = 0; i < limit; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    boxes.push({
+      minX: Math.min(a.x, b.x) - halfW,
+      maxX: Math.max(a.x, b.x) + halfW,
+      minZ: Math.min(a.z, b.z) - halfW,
+      maxZ: Math.max(a.z, b.z) + halfW,
+    });
+  }
+  return boxes;
+}
+
+function ribbonsOverlap(a, b) {
+  if (a.maxX < b.minX || b.maxX < a.minX || a.maxZ < b.minZ || b.maxZ < a.minZ) {
+    return false;
+  }
+  for (const sa of a.segBoxes) {
+    for (const sb of b.segBoxes) {
+      if (sa.maxX >= sb.minX && sb.maxX >= sa.minX && sa.maxZ >= sb.minZ && sb.maxZ >= sa.minZ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function assignOverlapSlots(items) {
+  const placed = [];
+  let maxSlot = 0;
+  for (const item of items) {
+    const usedSlots = new Set();
+    for (const prev of placed) {
+      if (ribbonsOverlap(item, prev)) usedSlots.add(prev.slot);
+    }
+    let slot = 0;
+    while (usedSlots.has(slot)) slot += 1;
+    item.slot = slot;
+    if (slot > maxSlot) maxSlot = slot;
+    placed.push(item);
+  }
+  return maxSlot;
+}
+
 function buildRoadsFromFeatures(roadFeatures) {
-  let footpathIdx = 0;
-  let roadIdx = 0;
+  const roadItems = [];
+  const footpathItems = [];
 
   for (const { coords, props } of roadFeatures) {
     const isFootpath = ['footway', 'path', 'pedestrian', 'steps'].includes(props.highway);
@@ -1540,12 +1587,12 @@ function buildRoadsFromFeatures(roadFeatures) {
       }
     }
 
-    // Deduplicate near-identical points & filter to campus bounds
+    // Deduplicate near-identical points & filter to campus bounds to prevent miter spikes
     const cleanPts = [];
     for (const p of worldPts) {
       if (Math.hypot(p.x, p.z) > ROAD_CLIP_RADIUS + 20) continue;
       const prev = cleanPts[cleanPts.length - 1];
-      if (!prev || Math.hypot(p.x - prev.x, p.z - prev.z) >= 0.3) {
+      if (!prev || Math.hypot(p.x - prev.x, p.z - prev.z) >= 0.5) {
         cleanPts.push(p);
       }
     }
@@ -1557,16 +1604,53 @@ function buildRoadsFromFeatures(roadFeatures) {
       Math.hypot(cleanPts[0].x - cleanPts[cleanPts.length - 1].x, cleanPts[0].z - cleanPts[cleanPts.length - 1].z) < 4.0;
     if (loopClosed) cleanPts.pop();
 
+    const segBoxes = buildRoadSegmentBoxes(cleanPts, loopClosed, width * 0.5 + 0.55);
+    const minX = Math.min(...segBoxes.map((b) => b.minX));
+    const maxX = Math.max(...segBoxes.map((b) => b.maxX));
+    const minZ = Math.min(...segBoxes.map((b) => b.minZ));
+    const maxZ = Math.max(...segBoxes.map((b) => b.maxZ));
+
+    const item = {
+      cleanPts,
+      loopClosed,
+      isFootpath,
+      isRoundaboutLoop,
+      width,
+      segBoxes,
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      slot: 0,
+    };
+    if (isFootpath) footpathItems.push(item);
+    else roadItems.push(item);
+  }
+
+  // Greedy overlap coloring gives intersecting ribbons clean 6mm vertical steps (zero Z-fighting!)
+  const maxRoadSlot = assignOverlapSlots(roadItems);
+  assignOverlapSlots(footpathItems);
+
+  const roadCurbY = 0.052;
+  const roadBaseY = 0.068;
+  const roadStep = 0.006;
+  const maxRoadY = roadBaseY + Math.min(maxRoadSlot, 6) * roadStep;
+  const footpathCurbY = Math.max(0.1, maxRoadY + 0.012);
+  const footpathBaseY = footpathCurbY + 0.014;
+  const footpathStep = 0.006;
+
+  const allItems = [...roadItems, ...footpathItems];
+  for (const item of allItems) {
+    const { cleanPts, loopClosed, isFootpath, isRoundaboutLoop, width, slot } = item;
+    const clampedSlot = Math.min(slot, 6);
+    const curbY = isFootpath ? footpathCurbY : roadCurbY;
     const surfaceY = isFootpath
-      ? 0.092 + (footpathIdx % 10) * 0.004
-      : 0.062 + (roadIdx % 6) * 0.002;
-    const curbY = isFootpath ? 0.076 : 0.044;
-    if (isFootpath) footpathIdx += 1;
-    else roadIdx += 1;
+      ? footpathBaseY + clampedSlot * footpathStep
+      : roadBaseY + clampedSlot * roadStep;
 
     const curbGeo = createPolylineRibbonGeometry(
       cleanPts,
-      width * 0.5 + (isFootpath ? 0.28 : 0.5),
+      width * 0.5 + (isFootpath ? 0.24 : 0.42),
       curbY,
       3.5,
       loopClosed
@@ -2210,10 +2294,10 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
   landmarkClearZones.push({ x: rb.cx, z: rb.cz, r: rb.innerR + 10 });
 
   const plaza = new THREE.Mesh(
-    new THREE.CylinderGeometry(rb.innerR + 13, rb.innerR + 13, 0.04, 42),
+    new THREE.CylinderGeometry(rb.innerR + 13, rb.innerR + 13, 0.032, 42),
     new THREE.MeshStandardMaterial({ color: 0xb7ac9e, roughness: 0.9 })
   );
-  plaza.position.set(rb.cx, 0.03, rb.cz);
+  plaza.position.set(rb.cx, 0.026, rb.cz);
   plaza.receiveShadow = true;
   scene.add(plaza);
 
@@ -2875,7 +2959,7 @@ async function loadCampus() {
         const geo = new THREE.ShapeGeometry(buildShape(poly));
         geo.rotateX(-Math.PI / 2);
         const mesh = new THREE.Mesh(geo, waterMat);
-        mesh.position.y = 0.02;
+        mesh.position.y = 0.015;
         mesh.receiveShadow = true;
         scene.add(mesh);
       }
@@ -2894,7 +2978,7 @@ async function loadCampus() {
         geo.rotateX(-Math.PI / 2);
         const isSportsTurf = /^turf$/i.test((props.name || '').trim());
         const mesh = new THREE.Mesh(geo, isSportsTurf ? sportsTurfMat : turfMat);
-        mesh.position.y = 0.04;
+        mesh.position.y = 0.032;
         mesh.receiveShadow = true;
         scene.add(mesh);
         if (isSportsTurf) {
@@ -3193,6 +3277,17 @@ async function loadCampus() {
   populateEnvironment();
   graphicsController.applyCurrent();
   applyTimeOfDay(timeIndex, true);
+
+  // Pre-compile scene & interior shaders once up front so approaching buildings never stutters
+  if (polytechnicInteriorSystem) {
+    polytechnicInteriorSystem.interiorGroup.visible = true;
+    for (const slab of polytechnicInteriorSystem.slabMeshes) slab.visible = true;
+  }
+  try {
+    renderer.compile(scene, camera);
+  } catch {
+    // Ignore on restricted WebGL contexts
+  }
   renderer.shadowMap.needsUpdate = true;
 
   if (teleportPoints.gate1) {
@@ -3202,10 +3297,12 @@ async function loadCampus() {
     snapFollowCamera();
   }
 
-  // Persist freshly drawn procedural textures as lossless PNGs in IndexedDB in the background
-  flushPendingTexturesToCache()
-    .then(() => refreshCacheStatusUI())
-    .catch(() => {});
+  // Persist freshly drawn procedural textures once after a short settle delay so entry stays buttery smooth
+  setTimeout(() => {
+    flushPendingTexturesToCache()
+      .then(() => refreshCacheStatusUI())
+      .catch(() => {});
+  }, 2400);
 }
 
 // --- Time of Day & Smooth Transitions ---
@@ -3455,7 +3552,10 @@ function updateTimeTransition(dt) {
   }
 
   syncSceneFromTimeState();
-  if (rawT >= 1) timeTransition = null;
+  if (rawT >= 1) {
+    timeTransition = null;
+    if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
+  }
 }
 
 function applyTimeOfDay(idx, immediate = false) {
@@ -3916,6 +4016,30 @@ const forward = new THREE.Vector3();
 const right = new THREE.Vector3();
 const moveDir = new THREE.Vector3();
 const upAxis = new THREE.Vector3(0, 1, 0);
+const camOffsetScratch = new THREE.Vector3();
+const camSphericalScratch = new THREE.Spherical();
+let lastPosText = '';
+let lastSeatHintText = '';
+let lastSeatHintVisible = false;
+
+function setPosLabelCached(x, z) {
+  const txt = `(${Math.round(x)}, ${Math.round(z)})`;
+  if (txt !== lastPosText) {
+    lastPosText = txt;
+    posLabelEl.textContent = txt;
+  }
+}
+
+function setSeatHintCached(visible, text = '') {
+  if (visible !== lastSeatHintVisible) {
+    lastSeatHintVisible = visible;
+    seatHintEl.classList.toggle('visible', visible);
+  }
+  if (visible && text !== lastSeatHintText) {
+    lastSeatHintText = text;
+    seatHintEl.textContent = text;
+  }
+}
 
 function updatePlayer(dt) {
   if (paused || freeCamMode || modalOpen) {
@@ -3928,10 +4052,9 @@ function updatePlayer(dt) {
     isLocalMoving = false;
     isLocalSprinting = false;
     controls.target.set(player.position.x, player.position.y + 1.15, player.position.z);
-    seatHintEl.textContent = 'Press F or tap Stand to get up';
-    seatHintEl.classList.add('visible');
+    setSeatHintCached(true, 'Press F or tap Stand to get up');
     mobileControls.setSitState({ visible: true, label: 'Stand' });
-    posLabelEl.textContent = `(${Math.round(player.position.x)}, ${Math.round(player.position.z)})`;
+    setPosLabelCached(player.position.x, player.position.z);
     return;
   }
 
@@ -4009,7 +4132,7 @@ function updatePlayer(dt) {
   camera.position.z += dz;
   controls.target.set(player.position.x, player.position.y + 1.6, player.position.z);
 
-  posLabelEl.textContent = `(${Math.round(player.position.x)}, ${Math.round(player.position.z)})`;
+  setPosLabelCached(player.position.x, player.position.z);
   const nearBarista = isNearBarista();
   const nearStationery = isNearStationery();
   mobileControls.setCoffeeVisible(!nearStationery && (nearBarista || hasCoffee));
@@ -4018,23 +4141,26 @@ function updatePlayer(dt) {
   const nearbySeat = getNearestComputerLabSeat(2.1);
   if (nearbySeat) {
     const occupant = multiplayer.getSeatOccupant(nearbySeat.index);
-    seatHintEl.textContent = occupant
-      ? `Seat occupied by ${occupant.name}`
-      : nearbySeat.prompt || 'Press F or tap Sit to use this PC';
-    seatHintEl.classList.add('visible');
+    setSeatHintCached(
+      true,
+      occupant
+        ? `Seat occupied by ${occupant.name}`
+        : nearbySeat.prompt || 'Press F or tap Sit to use this PC'
+    );
     mobileControls.setSitState({ visible: !occupant, label: 'Sit' });
   } else if (nearStationery) {
-    seatHintEl.textContent = 'Press E or tap Shop to buy prints, pens & chocolates';
-    seatHintEl.classList.add('visible');
+    setSeatHintCached(true, 'Press E or tap Shop to buy prints, pens & chocolates');
     mobileControls.setSitState({ visible: false });
   } else if (nearBarista) {
-    seatHintEl.textContent = hasCoffee
-      ? 'Press E to sip coffee (or chat with Barista Kabir)'
-      : 'Press E to get coffee from Barista Kabir';
-    seatHintEl.classList.add('visible');
+    setSeatHintCached(
+      true,
+      hasCoffee
+        ? 'Press E to sip coffee (or chat with Barista Kabir)'
+        : 'Press E to get coffee from Barista Kabir'
+    );
     mobileControls.setSitState({ visible: false });
   } else {
-    seatHintEl.classList.remove('visible');
+    setSeatHintCached(false);
     mobileControls.setSitState({ visible: false });
   }
 
@@ -4062,9 +4188,9 @@ function updateCameraForStructure() {
   } else if (!underStructure && cameraUnderStructure) {
     cameraUnderStructure = false;
     if (!freeCamMode) {
-      const offset = camera.position.clone().sub(controls.target);
-      if (offset.lengthSq() > 0) {
-        camera.position.copy(controls.target).add(offset.setLength(exteriorCameraDistance));
+      camOffsetScratch.copy(camera.position).sub(controls.target);
+      if (camOffsetScratch.lengthSq() > 0) {
+        camera.position.copy(controls.target).add(camOffsetScratch.setLength(exteriorCameraDistance));
       }
     }
   }
@@ -4085,18 +4211,18 @@ function updateMouseLook(dt) {
   pendingMouseDeltaY -= deltaY;
   if (Math.abs(deltaX) + Math.abs(deltaY) < 0.001) return;
 
-  const offset = camera.position.clone().sub(controls.target);
-  const spherical = new THREE.Spherical().setFromVector3(offset);
+  camOffsetScratch.copy(camera.position).sub(controls.target);
+  camSphericalScratch.setFromVector3(camOffsetScratch);
   const sensitivity = 0.0022;
-  spherical.theta -= deltaX * sensitivity;
-  spherical.phi -= deltaY * sensitivity;
-  spherical.phi = THREE.MathUtils.clamp(
-    spherical.phi,
+  camSphericalScratch.theta -= deltaX * sensitivity;
+  camSphericalScratch.phi -= deltaY * sensitivity;
+  camSphericalScratch.phi = THREE.MathUtils.clamp(
+    camSphericalScratch.phi,
     controls.minPolarAngle,
     controls.maxPolarAngle
   );
-  offset.setFromSpherical(spherical);
-  camera.position.copy(controls.target).add(offset);
+  camOffsetScratch.setFromSpherical(camSphericalScratch);
+  camera.position.copy(controls.target).add(camOffsetScratch);
 }
 
 function getInteriorFloorHeight(x, z, currentHeight) {
@@ -4115,6 +4241,7 @@ function getInteriorFloorHeight(x, z, currentHeight) {
 
 let fpsAccumTime = 0;
 let fpsFrameCount = 0;
+let fpsWarmupTime = 0;
 let adaptiveTierApplied = false;
 let shadowTickCounter = 0;
 
@@ -4166,20 +4293,25 @@ function animate() {
   const dt = Math.min(rawDt, 0.05);
 
   if (activeGraphics.autoFpsGuard && !adaptiveTierApplied) {
-    fpsAccumTime += rawDt;
-    fpsFrameCount += 1;
-    if (fpsAccumTime >= 1.8) {
-      const avgFps = fpsFrameCount / fpsAccumTime;
-      if (isMobileDevice && avgFps < 22) {
-        renderer.setPixelRatio(Math.min(activeGraphics.resolutionScale, 1.1));
-        adaptiveTierApplied = true;
-      } else if (!isMobileDevice && avgFps < 26) {
-        renderer.setPixelRatio(Math.min(activeGraphics.resolutionScale, 1.0));
-        renderer.shadowMap.enabled = false;
-        adaptiveTierApplied = true;
+    // Skip initial shader/asset settle window so one-time startup frames don't trigger a false downgrade
+    if (fpsWarmupTime < 3.0) {
+      fpsWarmupTime += rawDt;
+    } else {
+      fpsAccumTime += rawDt;
+      fpsFrameCount += 1;
+      if (fpsAccumTime >= 2.2) {
+        const avgFps = fpsFrameCount / fpsAccumTime;
+        if (isMobileDevice && avgFps < 22) {
+          renderer.setPixelRatio(Math.min(activeGraphics.resolutionScale, 1.1));
+          adaptiveTierApplied = true;
+        } else if (!isMobileDevice && avgFps < 26) {
+          renderer.setPixelRatio(Math.min(activeGraphics.resolutionScale, 1.0));
+          renderer.shadowMap.enabled = false;
+          adaptiveTierApplied = true;
+        }
+        fpsAccumTime = 0;
+        fpsFrameCount = 0;
       }
-      fpsAccumTime = 0;
-      fpsFrameCount = 0;
     }
   }
 
@@ -4194,9 +4326,9 @@ function animate() {
     shadowTickCounter += 1;
     const rate = activeGraphics.shadowRate;
     if (
-      timeTransition ||
+      (timeTransition && shadowTickCounter % 5 === 0) ||
       (rate === 'smooth' && isLocalMoving) ||
-      (rate === 'throttled' && isLocalMoving && shadowTickCounter % 10 === 0)
+      (rate === 'throttled' && isLocalMoving && shadowTickCounter % 24 === 0)
     ) {
       renderer.shadowMap.needsUpdate = true;
     }
@@ -4227,11 +4359,14 @@ function animate() {
   updateCameraForStructure();
   if (polytechnicInteriorSystem) {
     const baseRadius = isMobileDevice ? 72 : 115;
-    const cullRadius = baseRadius * activeGraphics.viewDistance;
+    const showRadius = baseRadius * activeGraphics.viewDistance;
+    const hideRadius = showRadius + 18;
     const polyDistPlayer = Math.hypot(player.position.x - 44, player.position.z + 55);
     const polyDistCam = Math.hypot(camera.position.x - 44, camera.position.z + 55);
-    const showInterior = polyDistPlayer < cullRadius || polyDistCam < cullRadius;
-    if (polytechnicInteriorSystem.interiorGroup.visible !== showInterior) {
+    const minDist = Math.min(polyDistPlayer, polyDistCam);
+    const wasVisible = polytechnicInteriorSystem.interiorGroup.visible;
+    const showInterior = wasVisible ? minDist < hideRadius : minDist < showRadius;
+    if (wasVisible !== showInterior) {
       polytechnicInteriorSystem.interiorGroup.visible = showInterior;
       for (const slab of polytechnicInteriorSystem.slabMeshes) {
         slab.visible = showInterior;

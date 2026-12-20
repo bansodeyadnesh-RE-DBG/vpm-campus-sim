@@ -341,17 +341,35 @@ export function createLampGlowTexture() {
 }
 
 export function createRoadTexture() {
-  return createFromCacheOrDraw('road', 256, 256, 1, 1, true, (ctx) => {
-    ctx.fillStyle = '#303642';
+  return createFromCacheOrDraw('road_v2', 256, 256, 1, 1, true, (ctx) => {
+    ctx.fillStyle = '#3a3d42';
     ctx.fillRect(0, 0, 256, 256);
 
-    for (let i = 0; i < 1600; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
-      ctx.fillRect((i * 47) % 256, (i * 83) % 256, 3, 3);
+    // Subtle soft shoulder darkening so road edges blend into concrete curbs cleanly
+    const shoulder = ctx.createLinearGradient(0, 0, 0, 256);
+    shoulder.addColorStop(0.0, 'rgba(20, 22, 26, 0.34)');
+    shoulder.addColorStop(0.1, 'rgba(20, 22, 26, 0.0)');
+    shoulder.addColorStop(0.28, 'rgba(18, 20, 24, 0.12)');
+    shoulder.addColorStop(0.42, 'rgba(18, 20, 24, 0.0)');
+    shoulder.addColorStop(0.58, 'rgba(18, 20, 24, 0.0)');
+    shoulder.addColorStop(0.72, 'rgba(18, 20, 24, 0.12)');
+    shoulder.addColorStop(0.9, 'rgba(20, 22, 26, 0.0)');
+    shoulder.addColorStop(1.0, 'rgba(20, 22, 26, 0.34)');
+    ctx.fillStyle = shoulder;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Fine organic tarmac grain (no hard edge lines that slice across intersections)
+    for (let i = 0; i < 2200; i++) {
+      const x = (i * 53) % 256;
+      const y = (i * 97) % 256;
+      ctx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(255, 252, 245, 0.032)'
+          : i % 3 === 1
+            ? 'rgba(0, 0, 0, 0.055)'
+            : 'rgba(180, 184, 190, 0.025)';
+      ctx.fillRect(x, y, 2, 2);
     }
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.32)';
-    ctx.fillRect(0, 8, 256, 5);
-    ctx.fillRect(0, 243, 256, 5);
   });
 }
 

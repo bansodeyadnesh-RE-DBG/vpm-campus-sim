@@ -7,7 +7,7 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
       preset: 'default',
       resolutionScale: Number(Math.min(safeDpr, 1.45).toFixed(2)),
       shadowMode: 'off',
-      shadowRate: 'throttled',
+      shadowRate: 'static',
       pointLightsMode: 'balanced',
       brightness: 1.0,
       glowIntensity: 1.0,
@@ -21,13 +21,13 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
     preset: 'default',
     resolutionScale: Number(Math.min(safeDpr, 1.35).toFixed(2)),
     shadowMode: '1024',
-    shadowRate: 'throttled',
+    shadowRate: 'static',
     pointLightsMode: 'balanced',
     brightness: 1.0,
     glowIntensity: 1.0,
     foliageDensity: 1.0,
     viewDistance: 1.0,
-    cloudDetail: 4,
+    cloudDetail: 3,
     autoFpsGuard: true,
   };
 }
@@ -54,7 +54,7 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
       preset: 'balanced',
       resolutionScale: 1.15,
       shadowMode: '512',
-      shadowRate: 'throttled',
+      shadowRate: 'static',
       pointLightsMode: 'balanced',
       brightness: 1.0,
       glowIntensity: 1.0,
@@ -110,6 +110,8 @@ export function loadSavedGraphicsConfig(isMobile, deviceDpr = 1) {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return defaults;
+    // Automatically adopt updated defaults for users who haven't customized their preset
+    if (parsed.preset === 'default') return defaults;
 
     const validShadowModes = ['off', '512', '1024', '2048'];
     const validShadowRates = ['static', 'throttled', 'smooth'];
