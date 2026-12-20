@@ -66,9 +66,12 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
     };
   }
   if (presetName === 'high') {
+    const highScale = isMobile
+      ? Number(Math.min(Math.max(safeDpr, 1.75), 2.0).toFixed(2))
+      : Number(Math.min(Math.max(safeDpr, 1.25), 1.5).toFixed(2));
     return {
       preset: 'high',
-      resolutionScale: Number(Math.min(Math.max(safeDpr, 1.75), 2.0).toFixed(2)),
+      resolutionScale: highScale,
       shadowMode: '1024',
       shadowRate: 'static',
       pointLightsMode: 'full',
@@ -83,7 +86,7 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
   if (presetName === 'ultra') {
     return {
       preset: 'ultra',
-      resolutionScale: 2.0,
+      resolutionScale: isMobile ? 2.0 : 1.75,
       shadowMode: '2048',
       shadowRate: 'smooth',
       pointLightsMode: 'full',

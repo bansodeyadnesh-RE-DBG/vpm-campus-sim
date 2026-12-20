@@ -641,59 +641,136 @@ export function createBrimsEntrance() {
   return group;
 }
 
-export function createPolytechnicFrontage(length, height) {
+export function createPolytechnicFrontage(length, height, { balconyDoorways = [] } = {}) {
   const group = new THREE.Group();
   const colliderBoxes = [];
   const frontLights = [];
+  const localSeats = [];
+  const localBalconyFloors = [];
 
   const creamMat = new THREE.MeshStandardMaterial({ color: 0xf2efe2, roughness: 0.8 });
   const warmWallMat = new THREE.MeshStandardMaterial({ color: 0xe6e1d0, roughness: 0.86 });
-  const darkRecessMat = new THREE.MeshStandardMaterial({ color: 0x2a312d, roughness: 0.88 });
-  const glassBayMat = new THREE.MeshStandardMaterial({
-    color: 0x2c3a38,
-    emissive: new THREE.Color(0xffd68a),
-    emissiveIntensity: 0.0,
-    roughness: 0.24,
-    metalness: 0.2,
+  const balconyTileMat = new THREE.MeshStandardMaterial({ color: 0xd9cbb8, roughness: 0.82 });
+  const darkRecessMat = new THREE.MeshStandardMaterial({ color: 0x262e2c, roughness: 0.84 });
+  const railMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x222933,
+    metalness: 0.62,
+    roughness: 0.42,
   });
-  const brickPlanterMat = new THREE.MeshStandardMaterial({ color: 0x8f4d3b, roughness: 0.9 });
-  const shrubMat = new THREE.MeshStandardMaterial({ color: 0x427c35, roughness: 0.88 });
-  const flowerMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 });
+  const teakMat = new THREE.MeshStandardMaterial({
+    color: 0x6f462b,
+    roughness: 0.68,
+  });
+  const glassRailMat = new THREE.MeshStandardMaterial({
+    color: 0x9ec7dc,
+    roughness: 0.14,
+    metalness: 0.18,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const doorGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x7cb0c9,
+    emissive: new THREE.Color(0xffe1a6),
+    emissiveIntensity: 0.0,
+    roughness: 0.16,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xc59a50,
+    metalness: 0.72,
+    roughness: 0.32,
+  });
+  const brickPlanterMat = new THREE.MeshStandardMaterial({ color: 0x944f3c, roughness: 0.88 });
+  const shrubMat = new THREE.MeshStandardMaterial({ color: 0x3b7f33, roughness: 0.86 });
+  const vineMat = new THREE.MeshStandardMaterial({ color: 0x2e6b29, roughness: 0.88 });
+  const flowerMat = new THREE.MeshStandardMaterial({ color: 0xe68a1e, roughness: 0.76 });
+  const pinkFlowerMat = new THREE.MeshStandardMaterial({ color: 0xe879a8, roughness: 0.76 });
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.45 });
   const soffitBulbMat = new THREE.MeshStandardMaterial({
     color: 0xfff8e7,
     emissive: new THREE.Color(0xffe0a3),
-    emissiveIntensity: 0.15,
+    emissiveIntensity: 0.18,
     roughness: 0.35,
+  });
+  const warmLanternMat = new THREE.MeshStandardMaterial({
+    color: 0xfff7e2,
+    emissive: new THREE.Color(0xffc970),
+    emissiveIntensity: 0.18,
+    roughness: 0.3,
   });
 
   const fasciaWidth = Math.max(20, length - 0.8);
   const topY = Math.max(9.8, height);
+  const deckDepth = 3.3; // z = -0.45 (flush inside wall) to z = +2.85 (walkable open terrace!)
+  const deckZCenter = 1.2;
+  const railZ = 2.74;
+  const validDoorways = balconyDoorways.filter(
+    (d) => Math.abs(d.u) + d.width / 2 < fasciaWidth / 2 - 1.4
+  );
 
-  // --- 3 Cantilevered Cream-Ivory Parapet Bands (Ground Canopy, 1st Floor, 2nd Floor Roof) ---
-  const groundBand = new THREE.Mesh(
-    new THREE.BoxGeometry(fasciaWidth, 0.92, 1.45),
+  // --- 1st Floor Balcony Slab (also serves as Grand Ground Floor Portico Canopy!) ---
+  const floor1Slab = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth, 0.36, deckDepth),
     creamMat
   );
-  groundBand.position.set(0, 3.15, 0.68);
-  groundBand.castShadow = true;
-  groundBand.receiveShadow = true;
-  group.add(groundBand);
+  floor1Slab.position.set(0, 3.32, deckZCenter);
+  floor1Slab.castShadow = true;
+  floor1Slab.receiveShadow = true;
+  group.add(floor1Slab);
 
-  const midBand = new THREE.Mesh(
-    new THREE.BoxGeometry(fasciaWidth, 1.12, 1.32),
+  const floor1Tiles = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth - 0.18, 0.04, deckDepth - 0.18),
+    balconyTileMat
+  );
+  floor1Tiles.position.set(0, 3.5, deckZCenter);
+  floor1Tiles.receiveShadow = true;
+  group.add(floor1Tiles);
+
+  const floor1Fascia = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth + 0.08, 0.82, 0.18),
     creamMat
   );
-  midBand.position.set(0, 6.75, 0.62);
-  midBand.castShadow = true;
-  midBand.receiveShadow = true;
-  group.add(midBand);
+  floor1Fascia.position.set(0, 3.16, 2.86);
+  floor1Fascia.receiveShadow = true;
+  group.add(floor1Fascia);
 
+  // --- 2nd Floor Balcony Slab ---
+  const floor2Slab = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth, 0.36, deckDepth),
+    creamMat
+  );
+  floor2Slab.position.set(0, 6.82, deckZCenter);
+  floor2Slab.castShadow = true;
+  floor2Slab.receiveShadow = true;
+  group.add(floor2Slab);
+
+  const floor2Tiles = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth - 0.18, 0.04, deckDepth - 0.18),
+    balconyTileMat
+  );
+  floor2Tiles.position.set(0, 7.0, deckZCenter);
+  floor2Tiles.receiveShadow = true;
+  group.add(floor2Tiles);
+
+  const floor2Fascia = new THREE.Mesh(
+    new THREE.BoxGeometry(fasciaWidth + 0.08, 0.62, 0.18),
+    creamMat
+  );
+  floor2Fascia.position.set(0, 6.72, 2.86);
+  floor2Fascia.receiveShadow = true;
+  group.add(floor2Fascia);
+
+  // --- Roof Overhang Canopy Band covering the 2nd floor balcony ---
   const topBand = new THREE.Mesh(
-    new THREE.BoxGeometry(fasciaWidth, 1.32, 1.32),
+    new THREE.BoxGeometry(fasciaWidth + 0.1, 1.18, deckDepth + 0.12),
     creamMat
   );
-  topBand.position.set(0, topY - 0.18, 0.62);
+  topBand.position.set(0, topY - 0.12, deckZCenter + 0.06);
   topBand.castShadow = true;
   topBand.receiveShadow = true;
   group.add(topBand);
@@ -720,13 +797,13 @@ export function createPolytechnicFrontage(length, height) {
     roughness: 0.7,
   });
   const topSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(fasciaWidth * 0.92, 1.12),
+    new THREE.PlaneGeometry(fasciaWidth * 0.92, 1.04),
     topSignMat
   );
-  topSign.position.set(0, topY - 0.18, 1.3);
+  topSign.position.set(0, topY - 0.12, 2.98);
   group.add(topSign);
 
-  // Ground Canopy Signboard on left side: "वि.प्र.मं. चे माहिती तंत्रज्ञान केंद्र / V.P.M's I.T. CENTRE"
+  // Ground Canopy Signboard on left side of 1st-floor balcony edge fascia
   const itSignTex = createBannerTexture({
     width: 1024,
     height: 160,
@@ -753,28 +830,238 @@ export function createPolytechnicFrontage(length, height) {
     emissiveIntensity: 0.0,
     roughness: 0.7,
   });
-  const itSign = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 0.82), itSignMat);
-  itSign.position.set(-fasciaWidth * 0.22, 3.15, 1.42);
+  const itSign = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 0.76), itSignMat);
+  itSign.position.set(-fasciaWidth * 0.22, 3.16, 2.97);
   group.add(itSign);
 
-  // Recessed gallery shadows & slender vertical structural columns on 1st & 2nd floors
-  const colSpacing = 5.2;
-  const colCount = Math.max(4, Math.floor((fasciaWidth - 2) / colSpacing));
-  for (let i = 0; i <= colCount; i++) {
-    const cx = -fasciaWidth / 2 + 1.0 + (i / colCount) * (fasciaWidth - 2.0);
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.34, topY - 0.6, 0.36), warmWallMat);
-    col.position.set(cx, (topY - 0.6) / 2, 0.45);
-    col.castShadow = true;
-    group.add(col);
+  // Slender architectural arcade columns framing all 8 open terrace bays along outer edge
+  const bayCount = 8;
+  const colPositions = [];
+  for (let i = 0; i <= bayCount; i++) {
+    const cx = -fasciaWidth / 2 + 0.65 + (i / bayCount) * (fasciaWidth - 1.3);
+    colPositions.push(cx);
+    // Upper arcade columns (Floor 1 & Floor 2 supporting balcony & roof canopy)
+    const upperCol = new THREE.Mesh(new THREE.BoxGeometry(0.32, topY - 3.6, 0.34), warmWallMat);
+    upperCol.position.set(cx, 3.5 + (topY - 3.6) / 2, 2.66);
+    upperCol.castShadow = true;
+    upperCol.receiveShadow = true;
+    group.add(upperCol);
+
+    // Subtle ground-floor portico pillar support at outer corners & flanking center
+    if (i === 0 || i === bayCount || i === 3 || i === 5) {
+      const gCol = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.25, 0.32), warmWallMat);
+      gCol.position.set(cx, 1.625, 2.66);
+      gCol.castShadow = true;
+      gCol.receiveShadow = true;
+      group.add(gCol);
+      colliderBoxes.push({ cx, cz: 2.66, hw: 0.2, hd: 0.2, minY: 0, maxY: 3.3 });
+    }
   }
 
-  for (const bandY of [4.95, 8.45]) {
-    const galleryRecess = new THREE.Mesh(
-      new THREE.BoxGeometry(fasciaWidth - 0.6, 2.35, 0.22),
-      glassBayMat
+  // Helper: Build cozy teak balcony bench with real sit point
+  const addBalconyBench = (bx, floorY, label) => {
+    const bz = 0.42;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 0.52), teakMat);
+    seat.position.set(bx, floorY + 0.48, bz);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.46, 0.07), teakMat);
+    back.position.set(bx, floorY + 0.78, bz - 0.24);
+    back.rotation.x = -0.1;
+    group.add(seat, back);
+    for (const lx of [-0.72, 0.72]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.46), railMetalMat);
+      leg.position.set(bx + lx, floorY + 0.24, bz);
+      group.add(leg);
+    }
+    colliderBoxes.push({ cx: bx, cz: bz, hw: 0.9, hd: 0.34, minY: floorY, maxY: floorY + 1.4 });
+    localSeats.push({ x: bx - 0.38, y: floorY, z: bz + 0.04, rotation: 0, standOffset: 0.9, prompt: label });
+    localSeats.push({ x: bx + 0.38, y: floorY, z: bz + 0.04, rotation: 0, standOffset: 0.9, prompt: label });
+  };
+
+  // Helper: Potted ornamental plant beside doors & corners
+  const addPottedPlant = (px, floorY, pz, scale = 1.0) => {
+    const pot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26 * scale, 0.19 * scale, 0.46 * scale, 8),
+      brickPlanterMat
     );
-    galleryRecess.position.set(0, bandY, 0.14);
-    group.add(galleryRecess);
+    pot.position.set(px, floorY + 0.23 * scale, pz);
+    const foliage = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36 * scale, 0), shrubMat);
+    foliage.position.set(px, floorY + 0.68 * scale, pz);
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24 * scale, 0), vineMat);
+    crown.position.set(px + 0.08 * scale, floorY + 0.96 * scale, pz - 0.04 * scale);
+    group.add(pot, foliage, crown);
+    colliderBoxes.push({ cx: px, cz: pz, hw: 0.28 * scale, hd: 0.28 * scale, minY: floorY, maxY: floorY + 1.5 });
+  };
+
+  // --- Decorate Both 1st Floor (y=3.5) and 2nd Floor (y=7.0) Open Walkable Balconies ---
+  for (const [floorIdx, floorY] of [[1, 3.5], [2, 7.0]]) {
+    const ceilingY = floorY === 3.5 ? 6.62 : topY - 0.72;
+    const floorTag = floorIdx === 1 ? '1st Floor' : '2nd Floor';
+
+    // Walkable floor area descriptor (local coords converted to world below)
+    localBalconyFloors.push({
+      minX: -fasciaWidth / 2 + 0.05,
+      maxX: fasciaWidth / 2 - 0.05,
+      minZ: -0.45,
+      maxZ: 2.85,
+      height: floorY,
+    });
+
+    // Low stucco curb plinth + continuous teak handrail + glass/iron balustrade along front
+    const curbFront = new THREE.Mesh(
+      new THREE.BoxGeometry(fasciaWidth - 0.1, 0.16, 0.22),
+      creamMat
+    );
+    curbFront.position.set(0, floorY + 0.08, railZ);
+    const handrailFront = new THREE.Mesh(
+      new THREE.BoxGeometry(fasciaWidth - 0.1, 0.08, 0.16),
+      teakMat
+    );
+    handrailFront.position.set(0, floorY + 1.06, railZ);
+    const lowerRailFront = new THREE.Mesh(
+      new THREE.BoxGeometry(fasciaWidth - 0.1, 0.05, 0.07),
+      railMetalMat
+    );
+    lowerRailFront.position.set(0, floorY + 0.2, railZ);
+    group.add(curbFront, handrailFront, lowerRailFront);
+
+    // Front safety collider (prevents walking off the balcony edge)
+    colliderBoxes.push({
+      cx: 0,
+      cz: railZ,
+      hw: fasciaWidth / 2,
+      hd: 0.22,
+      minY: floorY,
+      maxY: floorY + 3.2,
+    });
+
+    // Side end railings & safety colliders
+    for (const side of [-1, 1]) {
+      const ex = side * (fasciaWidth / 2 - 0.1);
+      const sideCurb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, deckDepth - 0.3), creamMat);
+      sideCurb.position.set(ex, floorY + 0.08, 1.25);
+      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, deckDepth - 0.3), teakMat);
+      sideRail.position.set(ex, floorY + 1.06, 1.25);
+      const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.82, deckDepth - 0.5), glassRailMat);
+      sideGlass.position.set(ex, floorY + 0.61, 1.25);
+      group.add(sideCurb, sideRail, sideGlass);
+      colliderBoxes.push({
+        cx: ex,
+        cz: 1.25,
+        hw: 0.2,
+        hd: deckDepth / 2,
+        minY: floorY,
+        maxY: floorY + 3.2,
+      });
+    }
+
+    // Populate all 8 bays with glass panels, vertical balusters, railing planters, flowers & hanging lanterns
+    for (let i = 0; i < bayCount; i++) {
+      const x0 = colPositions[i];
+      const x1 = colPositions[i + 1];
+      const bayW = x1 - x0;
+      const midX = (x0 + x1) / 2;
+
+      const glassPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(1, bayW - 0.38), 0.82, 0.04),
+        glassRailMat
+      );
+      glassPanel.position.set(midX, floorY + 0.61, railZ);
+      group.add(glassPanel);
+
+      // Decorative vertical iron balusters
+      const balCount = 3;
+      for (let b = 1; b <= balCount; b++) {
+        const bx = x0 + (b / (balCount + 1)) * bayW;
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.86, 0.04), railMetalMat);
+        bar.position.set(bx, floorY + 0.62, railZ);
+        group.add(bar);
+      }
+
+      // Lush terracotta railing planter box with flowers & trailing vines along each bay
+      const boxW = Math.min(2.8, bayW * 0.56);
+      const planter = new THREE.Mesh(new THREE.BoxGeometry(boxW, 0.28, 0.36), brickPlanterMat);
+      planter.position.set(midX, floorY + 1.12, railZ + 0.14);
+      group.add(planter);
+      const foliageCount = 4;
+      for (let s = 0; s < foliageCount; s++) {
+        const sx = midX - boxW / 2 + 0.32 + (s / (foliageCount - 1)) * (boxW - 0.64);
+        const shrub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), s % 2 === 0 ? shrubMat : vineMat);
+        shrub.position.set(sx, floorY + 1.38, railZ + 0.16);
+        group.add(shrub);
+        // Trailing vine drape facing outward for lush aesthetic facade look
+        if (s === 0 || s === foliageCount - 1) {
+          const drape = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.38, 0.08), vineMat);
+          drape.position.set(sx, floorY + 0.96, railZ + 0.34);
+          group.add(drape);
+        }
+        const blossom = new THREE.Mesh(
+          new THREE.SphereGeometry(0.075, 6, 6),
+          (i + s) % 2 === 0 ? flowerMat : pinkFlowerMat
+        );
+        blossom.position.set(sx + 0.05, floorY + 1.54, railZ + 0.24);
+        group.add(blossom);
+      }
+
+      // Ceiling recessed LED soffit strip + warm hanging brass pendant lantern in every bay
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.04, 0.18), soffitBulbMat);
+      strip.position.set(midX, ceilingY, 1.35);
+      group.add(strip);
+
+      if (i % 2 === 0 || bayW > 5.0) {
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.45, 5), railMetalMat);
+        cord.position.set(midX, ceilingY - 0.22, 2.05);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.1, 8), brassMat);
+        cap.position.set(midX, ceilingY - 0.46, 2.05);
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), warmLanternMat);
+        globe.position.set(midX, ceilingY - 0.54, 2.05);
+        group.add(cord, cap, globe);
+      }
+    }
+
+    // French doorway frames, propped-open glass doors, flanking plants & warm wall sconces
+    for (const dw of validDoorways) {
+      const topFrame = new THREE.Mesh(new THREE.BoxGeometry(dw.width + 0.28, 0.18, 0.38), darkRecessMat);
+      topFrame.position.set(dw.u, floorY + 2.75, 0.02);
+      group.add(topFrame);
+
+      for (const side of [-1, 1]) {
+        const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.75, 0.38), darkRecessMat);
+        jamb.position.set(dw.u + side * (dw.width / 2 + 0.06), floorY + 1.375, 0.02);
+        group.add(jamb);
+
+        // Open glass French door leaf swung gracefully outward beside the doorway
+        const leafW = Math.min(1.05, dw.width * 0.34);
+        const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, 2.58, 0.06), darkRecessMat);
+        doorLeaf.position.set(dw.u + side * (dw.width / 2 + leafW * 0.52), floorY + 1.32, 0.2);
+        const doorPane = new THREE.Mesh(new THREE.PlaneGeometry(leafW - 0.16, 2.2), doorGlassMat);
+        doorPane.position.set(dw.u + side * (dw.width / 2 + leafW * 0.52), floorY + 1.36, 0.235);
+        group.add(doorLeaf, doorPane);
+
+        // Brass warm glowing wall sconce beside doorway
+        const sconceBase = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.12), brassMat);
+        sconceBase.position.set(dw.u + side * (dw.width / 2 + 0.42), floorY + 2.1, 0.08);
+        const sconceBulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), warmLanternMat);
+        sconceBulb.position.set(dw.u + side * (dw.width / 2 + 0.42), floorY + 2.14, 0.16);
+        group.add(sconceBase, sconceBulb);
+      }
+
+      // Flanking potted plants next to main central doorway
+      if (dw.width >= 3.5) {
+        addPottedPlant(dw.u - dw.width / 2 - 1.35, floorY, 0.65, 1.05);
+        addPottedPlant(dw.u + dw.width / 2 + 1.35, floorY, 0.65, 1.05);
+      }
+    }
+
+    // Corner potted plants & cozy teak benches spaced between doorways (clear of doors!)
+    addPottedPlant(-fasciaWidth / 2 + 0.9, floorY, 0.72, 1.12);
+    addPottedPlant(fasciaWidth / 2 - 0.9, floorY, 0.72, 1.12);
+
+    const benchCandidates = [-14.2, -0.8, 11.8];
+    for (const bx of benchCandidates) {
+      if (Math.abs(bx) + 1.4 > fasciaWidth / 2) continue;
+      const hitsDoor = validDoorways.some((d) => Math.abs(bx - d.u) < d.width / 2 + 1.9);
+      if (!hitsDoor) addBalconyBench(bx, floorY, `Press F to sit on ${floorTag} Balcony`);
+    }
   }
 
   // Ground Entrance Portal Framing (centered at x=0, matching doorway width=3.8m)
@@ -843,32 +1130,34 @@ export function createPolytechnicFrontage(length, height) {
 
   // Top-right roof floodlight arm (visible in reference photo)
   const floodArm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.8, 6), metalMat);
-  floodArm.position.set(fasciaWidth * 0.26, topY + 0.8, 0.8);
+  floodArm.position.set(fasciaWidth * 0.26, topY + 0.8, 2.2);
   floodArm.rotation.x = 0.55;
   group.add(floodArm);
 
-  // Warm recessed soffit lights under the Ground & 1st floor overhangs (time-of-day driven!)
+  // Warm recessed soffit lights under the Ground Floor portico ceiling (time-of-day driven!)
   for (const lx of [-fasciaWidth * 0.3, 0, fasciaWidth * 0.3]) {
     const strip = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.05, 0.22), soffitBulbMat);
-    strip.position.set(lx, 2.68, 0.95);
+    strip.position.set(lx, 3.12, 1.45);
     group.add(strip);
   }
 
   const frontWashLight = new THREE.PointLight(0xffcf87, 0, 34, 1.5);
-  frontWashLight.position.set(0, 2.55, 1.8);
+  frontWashLight.position.set(0, 2.85, 2.1);
   group.add(frontWashLight);
   frontLights.push({ light: frontWashLight, maxIntensity: 7.5 });
 
   function updateLighting(nightFactor, lampColor) {
     const glow = Math.max(0, Math.min(1, nightFactor));
-    glassBayMat.emissive.copy(lampColor);
-    glassBayMat.emissiveIntensity = glow * 0.45;
+    doorGlassMat.emissive.copy(lampColor);
+    doorGlassMat.emissiveIntensity = glow * 0.38;
     soffitBulbMat.emissive.copy(lampColor);
-    soffitBulbMat.emissiveIntensity = 0.15 + glow * 1.8;
+    soffitBulbMat.emissiveIntensity = 0.16 + glow * 1.65;
+    warmLanternMat.emissive.copy(lampColor);
+    warmLanternMat.emissiveIntensity = 0.18 + glow * 1.85;
     topSignMat.emissive.copy(lampColor);
-    topSignMat.emissiveIntensity = glow * 0.28;
+    topSignMat.emissiveIntensity = glow * 0.24;
     itSignMat.emissive.copy(lampColor);
-    itSignMat.emissiveIntensity = glow * 0.28;
+    itSignMat.emissiveIntensity = glow * 0.24;
     for (const { light, maxIntensity } of frontLights) {
       light.color.copy(lampColor);
       light.intensity = glow * maxIntensity;
@@ -876,7 +1165,13 @@ export function createPolytechnicFrontage(length, height) {
   }
 
   batchGroupMeshes(group);
-  return { group, colliderBoxes, updateLighting };
+  return {
+    group,
+    colliderBoxes,
+    localSeats,
+    localBalconyFloors,
+    updateLighting,
+  };
 }
 
 // =========================================================================

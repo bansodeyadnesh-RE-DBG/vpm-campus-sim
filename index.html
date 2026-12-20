@@ -32,7 +32,7 @@
       }
       #hud {
         position: fixed;
-        bottom: 58px;
+        bottom: 92px;
         left: 12px;
         background: rgba(15, 23, 42, 0.9);
         color: #f8fafc;
@@ -471,6 +471,41 @@
       }
       #mpChat.chat-open {
         display: block;
+      }
+      #floatingChatFeed {
+        position: fixed;
+        left: 10px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: min(270px, 46vw);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        background: transparent;
+        pointer-events: none;
+        z-index: 14;
+        font-size: 11.5px;
+        line-height: 1.38;
+        color: #f8fafc;
+      }
+      .floating-chat-line {
+        background: transparent;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.72);
+        word-break: break-word;
+        opacity: 1;
+        transition: opacity 0.9s ease;
+      }
+      .floating-chat-line.fading { opacity: 0; }
+      .floating-chat-author { font-weight: 700; }
+      #mpChat.chat-open ~ #floatingChatFeed { display: none; }
+      body.modal-open #floatingChatFeed { display: none; }
+      body.floating-chat-off #floatingChatFeed { display: none; }
+      @media (hover: none) and (pointer: coarse), (max-width: 900px) {
+        #floatingChatFeed {
+          left: 8px;
+          width: min(230px, 52vw);
+          font-size: 10.5px;
+        }
       }
       .mp-chat-header {
         display: flex;
@@ -1120,6 +1155,7 @@
         <button id="mpChatSendBtn" type="submit">Send</button>
       </form>
     </div>
+    <div id="floatingChatFeed" aria-live="polite"></div>
     <div id="inventoryBar" aria-label="Inventory slots">
       <button class="inv-slot empty" type="button" data-inv-slot="0" aria-label="Slot 1">
         <span class="inv-slot-tag">1</span>
@@ -1272,6 +1308,10 @@
           <label class="gfx-check-row">
             <input id="gfxAutoFps" type="checkbox" checked />
             <span>Auto FPS Guard (auto-scales down if laggy)</span>
+          </label>
+          <label class="gfx-check-row">
+            <input id="settingFloatingChat" type="checkbox" checked />
+            <span>Floating Chat Feed (show messages on left edge)</span>
           </label>
           <div class="cache-panel" aria-label="Local assets and cache">
             <div class="cache-info">

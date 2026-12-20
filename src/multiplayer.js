@@ -15,9 +15,11 @@ const PRESET_SHIRT_COLORS = [
 const STORAGE_NAME_KEY = 'vpm_campus_player_name';
 const STORAGE_COLOR_KEY = 'vpm_campus_shirt_color';
 const STORAGE_GENDER_KEY = 'vpm_campus_player_gender';
+const STORAGE_FLOATING_CHAT_KEY = 'vpm_campus_floating_chat_v1';
 const STATE_SEND_INTERVAL_MS = 55;
 const KEEPALIVE_INTERVAL_MS = 1500;
 const MAX_CHAT_MESSAGES = 50;
+const MAX_FLOATING_MESSAGES = 5;
 
 function safeGetStorage(key) {
   try {
@@ -124,6 +126,21 @@ export function createMultiplayerManager({
   const chatMessagesEl = document.getElementById('mpChatMessages');
   const chatFormEl = document.getElementById('mpChatForm');
   const chatInputEl = document.getElementById('mpChatInput');
+  const floatingChatFeedEl = document.getElementById('floatingChatFeed');
+  const floatingChatToggleEl = document.getElementById('settingFloatingChat');
+
+  let floatingChatEnabled = safeGetStorage(STORAGE_FLOATING_CHAT_KEY) !== '0';
+  function applyFloatingChatSetting() {
+    document.body.classList.toggle('floating-chat-off', !floatingChatEnabled);
+    if (floatingChatToggleEl) floatingChatToggleEl.checked = floatingChatEnabled;
+    if (!floatingChatEnabled && floatingChatFeedEl) floatingChatFeedEl.innerHTML = '';
+  }
+  applyFloatingChatSetting();
+  floatingChatToggleEl?.addEventListener('change', () => {
+    floatingChatEnabled = Boolean(floatingChatToggleEl.checked);
+    safeSetStorage(STORAGE_FLOATING_CHAT_KEY, floatingChatEnabled ? '1' : '0');
+    applyFloatingChatSetting();
+  });
 
   let rosterExpanded = window.innerWidth > 900;
   toggleRosterBtnEl.textContent = rosterExpanded ? 'Hide' : 'Show';
@@ -236,6 +253,25 @@ export function createMultiplayerManager({
       chatMessagesEl.removeChild(chatMessagesEl.firstChild);
     }
     chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+
+    // Mirror non-system chat messages to transparent left-middle feed (shown when chat is closed)
+    if (!isSystem && floatingChatEnabled && floatingChatFeedEl) {
+      const fRow = document.createElement('div');
+      fRow.className = 'floating-chat-line';
+      const author = document.createElement('span');
+      author.className = 'floating-chat-author';
+      author.style.color = shirtColor || '#93c5fd';
+      author.textContent = `${name}: `;
+      const body = document.createElement('span');
+      body.textContent = text;
+      fRow.append(author, body);
+      floatingChatFeedEl.appendChild(fRow);
+      while (floatingChatFeedEl.children.length > MAX_FLOATING_MESSAGES) {
+        floatingChatFeedEl.removeChild(floatingChatFeedEl.firstChild);
+      }
+      setTimeout(() => fRow.classList.add('fading'), 13000);
+      setTimeout(() => fRow.remove(), 14000);
+    }
   }
 
   function upsertRemotePlayer(data) {

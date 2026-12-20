@@ -815,15 +815,29 @@ function isInsideClearZone(x, z) {
   return landmarkClearZones.some((zObj) => Math.hypot(x - zObj.x, z - zObj.z) < zObj.r);
 }
 
+function getSortedOpeningRanges(length, openings) {
+  const ranges = [];
+  for (const op of openings) {
+    const tCenter = 0.5 + ((op.sign ?? 1) * (op.u ?? 0)) / length;
+    const halfGap = Math.min((op.width || 0) / (2 * length), 0.48);
+    const s = Math.max(0.01, tCenter - halfGap);
+    const e = Math.min(0.99, tCenter + halfGap);
+    if (e > s + 0.005) ranges.push([s, e]);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  return ranges;
+}
+
 function registerPolygonCollider(rings, opening = null) {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  const worldRings = rings.map((ring) => ringToWorldXZ(ring));
   const segments = [];
-  for (let ringIndex = 0; ringIndex < rings.length; ringIndex++) {
-    const ring = rings[ringIndex];
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+
+  for (let ringIndex = 0; ringIndex < worldRings.length; ringIndex++) {
+    const ring = worldRings[ringIndex];
     for (let i = 0; i < ring.length - 1; i++) {
-      const a = lonLatToMeters(ring[i][0], ring[i][1]);
-      const b = lonLatToMeters(ring[i + 1][0], ring[i + 1][1]);
-      const ax = a.x, az = -a.y, bx = b.x, bz = -b.y;
+      const ax = ring[i].x, az = ring[i].z;
+      const bx = ring[i + 1].x, bz = ring[i + 1].z;
       minX = Math.min(minX, ax, bx);
       maxX = Math.max(maxX, ax, bx);
       minZ = Math.min(minZ, az, bz);
@@ -831,17 +845,54 @@ function registerPolygonCollider(rings, opening = null) {
 
       if (opening && ringIndex === 0 && i === opening.edgeIndex) {
         const len = Math.hypot(bx - ax, bz - az);
-        const halfGap = Math.min(opening.width / (2 * len), 0.49);
-        const gapStart = {
-          x: ax + (bx - ax) * (0.5 - halfGap),
-          z: az + (bz - az) * (0.5 - halfGap),
+        const addEdgeRanges = (openingsList, minY = null, maxY = null) => {
+          const ranges = getSortedOpeningRanges(len, openingsList);
+          const segs = [];
+          let cursor = 0;
+          for (const [rs, re] of ranges) {
+            if (rs > cursor + 0.002) {
+              segs.push({
+                ax: ax + (bx - ax) * cursor,
+                az: az + (bz - az) * cursor,
+                bx: ax + (bx - ax) * rs,
+                bz: az + (bz - az) * rs,
+              });
+            }
+            cursor = re;
+          }
+          if (cursor < 0.998) {
+            segs.push({
+              ax: ax + (bx - ax) * cursor,
+              az: az + (bz - az) * cursor,
+              bx,
+              bz,
+            });
+          }
+          if (minY != null) {
+            buildingColliders.push({
+              minX: Math.min(ax, bx),
+              maxX: Math.max(ax, bx),
+              minZ: Math.min(az, bz),
+              maxZ: Math.max(az, bz),
+              minY,
+              maxY,
+              segments: segs,
+            });
+          } else {
+            segments.push(...segs);
+          }
         };
-        const gapEnd = {
-          x: ax + (bx - ax) * (0.5 + halfGap),
-          z: az + (bz - az) * (0.5 + halfGap),
-        };
-        segments.push({ ax, az, bx: gapStart.x, bz: gapStart.z });
-        segments.push({ ax: gapEnd.x, az: gapEnd.z, bx, bz });
+
+        if (opening.balconyOpenings && opening.balconyOpenings.length > 0) {
+          // Ground floor collider (main entrance gap at u=0)
+          addEdgeRanges([{ u: 0, width: opening.width, sign: 1 }], 0, FLOOR_HEIGHT - 0.15);
+          // 1st & 2nd floor balcony wall colliders (with open doorway gaps!)
+          const bOps = opening.balconyOpenings.map((d) => ({ ...d, sign: opening.uSign ?? 1 }));
+          addEdgeRanges(bOps, FLOOR_HEIGHT, FLOOR_HEIGHT * 2 - 0.15);
+          addEdgeRanges(bOps, FLOOR_HEIGHT * 2, FLOOR_HEIGHT * 3 - 0.15);
+        } else {
+          addEdgeRanges([{ u: 0, width: opening.width, sign: 1 }]);
+        }
       } else {
         segments.push({ ax, az, bx, bz });
       }
@@ -1342,12 +1393,29 @@ function createHollowBuildingShell(rings, height, wallMat, roofMat, doorway) {
       const a = ring[i], b = ring[i + 1];
       if (doorway && ringIndex === 0 && i === doorway.edgeIndex) {
         const length = Math.hypot(b.x - a.x, b.z - a.z);
-        const halfGap = Math.min(doorway.width / (2 * length), 0.49);
-        const gapStart = 0.5 - halfGap;
-        const gapEnd = 0.5 + halfGap;
-        addWall(a, b, 0, gapStart, 0, height);
-        addWall(a, b, gapEnd, 1, 0, height);
-        addWall(a, b, gapStart, gapEnd, doorHeight, height);
+        const buildFloorWall = (openingsList, yBottom, yTop, opHeight) => {
+          const ranges = getSortedOpeningRanges(length, openingsList);
+          let cursor = 0;
+          for (const [rs, re] of ranges) {
+            if (rs > cursor + 0.002) addWall(a, b, cursor, rs, yBottom, yTop);
+            if (yBottom + opHeight < yTop - 0.05) {
+              addWall(a, b, rs, re, yBottom + opHeight, yTop);
+            }
+            cursor = re;
+          }
+          if (cursor < 0.998) addWall(a, b, cursor, 1, yBottom, yTop);
+        };
+
+        if (doorway.balconyOpenings && doorway.balconyOpenings.length > 0 && height > FLOOR_HEIGHT * 1.5) {
+          buildFloorWall([{ u: 0, width: doorway.width, sign: 1 }], 0, FLOOR_HEIGHT, doorHeight);
+          const bOps = doorway.balconyOpenings.map((d) => ({ ...d, sign: doorway.uSign ?? 1 }));
+          buildFloorWall(bOps, FLOOR_HEIGHT, Math.min(height, FLOOR_HEIGHT * 2), 2.75);
+          if (height > FLOOR_HEIGHT * 2.1) {
+            buildFloorWall(bOps, FLOOR_HEIGHT * 2, height, 2.75);
+          }
+        } else {
+          buildFloorWall([{ u: 0, width: doorway.width, sign: 1 }], 0, height, doorHeight);
+        }
       } else {
         addWall(a, b, 0, 1, 0, height);
       }
@@ -2724,8 +2792,8 @@ function populateEnvironment() {
   const shadeTrees = [];
   const palmTrees = [];
 
-  const maxShade = isMobileDevice ? 130 : 185;
-  const maxPalms = isMobileDevice ? 35 : 50;
+  const maxShade = isMobileDevice ? 130 : 150;
+  const maxPalms = isMobileDevice ? 35 : 40;
   for (let i = 0; i < 1600 && shadeTrees.length < maxShade; i++) {
     const x = (rng() - 0.5) * 620;
     const z = (rng() - 0.5) * 620;
@@ -3109,7 +3177,21 @@ async function loadCampus() {
       const fp = makeFootprintRecord(poly, { id, name: displayName });
       buildingFootprints.push(fp);
       const bestEdge = isPolytechnic ? findPolytechnicFrontEdge(fp.outer, g1Proj) : null;
-      const doorway = bestEdge ? { edgeIndex: bestEdge.index, width: 3.8 } : null;
+      let doorway = null;
+      if (bestEdge) {
+        const frontRotY = Math.atan2(bestEdge.nx, bestEdge.nz);
+        const aPt = fp.outer[bestEdge.index];
+        const bPt = fp.outer[bestEdge.index + 1];
+        const edgeDx = (bPt.x - aPt.x) / (bestEdge.length || 1);
+        const edgeDz = (bPt.z - aPt.z) / (bestEdge.length || 1);
+        const uSign = edgeDx * Math.cos(frontRotY) + edgeDz * -Math.sin(frontRotY) >= 0 ? 1 : -1;
+        const balconyOpenings = [
+          { u: -7.0, width: 2.8 },
+          { u: 5.4, width: 4.0 },
+          { u: 17.5, width: 2.8 },
+        ].filter((d) => Math.abs(d.u) + d.width / 2 < bestEdge.length / 2 - 1.6);
+        doorway = { edgeIndex: bestEdge.index, width: 3.8, uSign, balconyOpenings };
+      }
       let buildingMeshes;
       let center;
 
@@ -3155,8 +3237,12 @@ async function loadCampus() {
         const {
           group: frontage,
           colliderBoxes,
+          localSeats: balconySeats,
+          localBalconyFloors,
           updateLighting: updatePolyFrontLighting,
-        } = createPolytechnicFrontage(bestEdge.length, height);
+        } = createPolytechnicFrontage(bestEdge.length, height, {
+          balconyDoorways: doorway?.balconyOpenings || [],
+        });
         polytechnicFrontageLighting = updatePolyFrontLighting;
         frontage.position.set(
           bestEdge.mx + bestEdge.nx * 0.2,
@@ -3165,7 +3251,53 @@ async function loadCampus() {
         );
         frontage.rotation.y = Math.atan2(bestEdge.nx, bestEdge.nz);
         scene.add(frontage);
+        frontage.updateMatrixWorld(true);
         registerGroupBoxColliders(frontage, colliderBoxes);
+
+        // Register walkable 1st & 2nd floor balcony deck floors & bench seats in world space
+        for (const bf of localBalconyFloors || []) {
+          const ring = [
+            new THREE.Vector3(bf.minX, 0, bf.minZ),
+            new THREE.Vector3(bf.maxX, 0, bf.minZ),
+            new THREE.Vector3(bf.maxX, 0, bf.maxZ),
+            new THREE.Vector3(bf.minX, 0, bf.maxZ),
+          ].map((v) => {
+            v.applyMatrix4(frontage.matrixWorld);
+            return { x: v.x, z: v.z };
+          });
+          interiorFloorAreas.push({ outer: ring, height: bf.height });
+        }
+        for (const ls of balconySeats || []) {
+          const wp = new THREE.Vector3(ls.x, ls.y, ls.z).applyMatrix4(frontage.matrixWorld);
+          computerLabSeats.push({
+            x: wp.x,
+            y: ls.y,
+            z: wp.z,
+            rotation: frontage.rotation.y + (ls.rotation || 0),
+            standOffset: ls.standOffset ?? 0.9,
+            prompt: ls.prompt,
+          });
+        }
+        const b1Pos = new THREE.Vector3(5.4, 0, 1.35).applyMatrix4(frontage.matrixWorld);
+        const b1Look = new THREE.Vector3(5.4, 0, 18.0).applyMatrix4(frontage.matrixWorld);
+        teleportPoints.polytechnicBalcony1 = {
+          x: b1Pos.x,
+          y: FLOOR_HEIGHT,
+          z: b1Pos.z,
+          lookX: b1Look.x,
+          lookZ: b1Look.z,
+          cameraDistance: 8.5,
+          cameraHeight: 4.0,
+        };
+        teleportPoints.polytechnicBalcony2 = {
+          x: b1Pos.x,
+          y: FLOOR_HEIGHT * 2,
+          z: b1Pos.z,
+          lookX: b1Look.x,
+          lookZ: b1Look.z,
+          cameraDistance: 8.5,
+          cameraHeight: 4.0,
+        };
 
         polytechnicInteriorSystem = createPolytechnicInteriorSystem({
           rings: poly,
@@ -4105,7 +4237,9 @@ mobileControls = createMobileControls({
     { key: 'turf', label: '4 · Sports Turf' },
     { key: 'polytechnicGround', label: '5 · Polytechnic Ground' },
     { key: 'polytechnicFirstFloor', label: '6 · Polytechnic 1st Floor' },
+    { key: 'polytechnicBalcony1', label: '1st Floor Balcony' },
     { key: 'polytechnicSecondFloor', label: '0 · Polytechnic 2nd Floor' },
+    { key: 'polytechnicBalcony2', label: '2nd Floor Balcony' },
     { key: 'computerLab', label: '7 · Computer Lab' },
     { key: 'canteen', label: '8 · Canteen' },
     { key: 'cafe', label: '9 · Cafe' },
@@ -4622,7 +4756,7 @@ function updateLightPool(force = false) {
 
 function updateInteriorVisibility() {
   if (!polytechnicInteriorSystem) return;
-  const baseRadius = isMobileDevice ? 72 : 115;
+  const baseRadius = 82;
   const showRadius = baseRadius * activeGraphics.viewDistance;
   const hideRadius = showRadius + 18;
   const polyDistPlayer = Math.hypot(player.position.x - 44, player.position.z + 55);

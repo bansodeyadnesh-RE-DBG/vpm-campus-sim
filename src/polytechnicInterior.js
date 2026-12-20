@@ -1121,6 +1121,7 @@ export function createPolytechnicInteriorSystem({
     addPartitionWallAlongV(12.4, y, 0.2, 16.0, 7.5, 2.2, true, false);
     addPartitionWallAlongU(16.0, y, 12.4, 24.5, null, 0, false);
     addRoomSign(12.24, y + 2.9, 7.5, 'EXAM CELL & LOUNGE →', -Math.PI / 2, '#1e3a5f', 2.6, true);
+    addRoomSign(5.4, y + 2.9, 0.8, '↑ BALCONY TERRACE', 0, '#14532d', 2.8, true);
     addBox(18.2, y + 0.4, 8.0, 1.8, 0.78, 3.2, woodMat, { collide: true, floorY: y });
     addSeat(16.3, y, 8.0, Math.PI / 2, 'Press F to sit in Exam Cell');
     addSeat(20.1, y, 8.0, -Math.PI / 2, 'Press F to sit in Exam Cell');
@@ -1231,6 +1232,7 @@ export function createPolytechnicInteriorSystem({
     addPartitionWallAlongV(12.4, y, 0.2, 16.0, 7.5, 2.4, true, false);
     addPartitionWallAlongU(16.0, y, 12.4, 24.5, null, 0, false);
     addRoomSign(12.24, y + 2.9, 7.5, 'BOARDROOM & PLACEMENT →', -Math.PI / 2, '#1e293b', 2.7, true);
+    addRoomSign(5.4, y + 2.9, 0.8, '↑ BALCONY TERRACE', 0, '#14532d', 2.8, true);
     addBox(18.5, y + 0.4, 8.0, 2.2, 0.78, 6.2, woodMat, { collide: true, floorY: y });
     for (const v of [5.8, 7.3, 8.8, 10.3]) {
       addSeat(16.7, y, v, Math.PI / 2, 'Press F to sit at Boardroom Table');
