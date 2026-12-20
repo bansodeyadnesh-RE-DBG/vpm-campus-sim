@@ -78,6 +78,7 @@ export function createMultiplayerManager({
   onModalVisibilityChange,
   onChatFocusRequest,
   onChatBlurRequest,
+  onCustomMessage,
 }) {
   const remotePlayers = new Map();
   let ws = null;
@@ -461,6 +462,7 @@ export function createMultiplayerManager({
         if (Number.isInteger(msg.timeIndex) && onTimeSync) {
           onTimeSync(msg.timeIndex, true);
         }
+        if (onCustomMessage) onCustomMessage(msg);
         appendChatLine({ text: 'Connected to campus multiplayer.', isSystem: true });
         updateStatusUI();
         return;
@@ -512,7 +514,10 @@ export function createMultiplayerManager({
           text: `${msg.by || 'Someone'} changed campus time.`,
           isSystem: true,
         });
+        return;
       }
+
+      if (onCustomMessage) onCustomMessage(msg);
     });
 
     socket.addEventListener('close', () => {
@@ -735,5 +740,9 @@ export function createMultiplayerManager({
     isModalOpen: () => isModalOpen,
     isChatFocused: () => document.activeElement === chatInputEl,
     getSeatOccupant,
+    sendPacket,
+    getSelfId: () => selfId,
+    getRemotePlayers: () => remotePlayers,
+    getOnlineCount: () => (connectionState === 'connected' ? remotePlayers.size + 1 : 0),
   };
 }

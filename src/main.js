@@ -37,6 +37,7 @@ import { createStationeryShop } from './stationeryShop.js';
 import { createPolytechnicInteriorSystem } from './polytechnicInterior.js';
 import { createAvatar, applyAvatarSeed, setAvatarSeatedPose } from './avatar.js';
 import { createMultiplayerManager } from './multiplayer.js';
+import { createMiniGamesManager } from './miniGames.js';
 import { createMobileControls } from './mobileControls.js';
 import {
   createGraphicsSettingsController,
@@ -1022,6 +1023,8 @@ function buildShape(rings) {
   return shape;
 }
 
+let detectedSportsPitch = null;
+
 function addSportsTurfMarkings(fp) {
   const markMat = new THREE.MeshBasicMaterial({
     color: 0xeef5df,
@@ -1133,6 +1136,15 @@ function addSportsTurfMarkings(fp) {
   );
   centerCircle.rotation.x = -Math.PI / 2;
   markings.add(centerCircle);
+  detectedSportsPitch = {
+    cx: centerX,
+    cz: centerZ,
+    angle,
+    pitchLength,
+    pitchWidth,
+    goalWidth: 7.2,
+  };
+  miniGames?.setPitchInfo(detectedSportsPitch);
 
   const penaltyWidth = Math.min(24, pitchWidth * 0.58);
   const penaltyDepth = Math.min(18, pitchLength * 0.18);
@@ -2996,8 +3008,12 @@ function populateEnvironment() {
 }
 
 // --- Teleport Helper ---
-function teleportTo(point) {
+function teleportTo(point, { force = false } = {}) {
   if (!point) return;
+  if (!force && miniGames?.isTeleportBlocked()) {
+    showCoffeeToast('🕵️ Teleport is disabled during Hide & Seek!');
+    return;
+  }
   if (seatedAt) {
     seatedAt = null;
     seatedSeatIndex = -1;
@@ -3821,7 +3837,35 @@ const multiplayer = createMultiplayerManager({
   onChatBlurRequest: () => {
     clearMovementKeys();
   },
+  onCustomMessage: (msg) => {
+    miniGames?.handleServerMessage(msg);
+  },
 });
+
+const miniGames = createMiniGamesManager({
+  scene,
+  getLocalPlayer: () => player,
+  getSelfId: () => multiplayer.getSelfId(),
+  getRemotePlayers: () => multiplayer.getRemotePlayers(),
+  getOnlineCount: () => multiplayer.getOnlineCount(),
+  sendPacket: (payload) => multiplayer.sendPacket(payload),
+  onTeleportToTurf: () => teleportTo(teleportPoints.turf, { force: true }),
+  onTeleportToGate1: () => teleportTo(teleportPoints.gate1, { force: true }),
+  onToast: showCoffeeToast,
+  onModalVisibilityChange: (open) => {
+    if (open && paused) {
+      paused = false;
+      pauseMenuEl.classList.remove('visible');
+      pauseMenuEl.setAttribute('aria-hidden', 'true');
+    }
+    modalOpen = open || multiplayer.isModalOpen() || stationeryModalOpen;
+    if (open) {
+      clearMovementKeys();
+      releasePointerWithoutPause();
+    }
+  },
+});
+if (detectedSportsPitch) miniGames.setPitchInfo(detectedSportsPitch);
 
 editAvatarButtonEl.addEventListener('click', () => {
   multiplayer.openProfileEditor();
@@ -4207,6 +4251,7 @@ shopItemsListEl?.addEventListener('click', (e) => {
 
 function handleCoffeeAction() {
   if (paused || modalOpen || freeCamMode) return;
+  if (miniGames?.tryAction()) return;
   if (isNearStationery()) {
     openStationeryShop();
     return;
@@ -4318,6 +4363,13 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (miniGames?.isModalOpen()) {
+    if (e.code === 'Escape' || e.code === 'KeyM') {
+      e.preventDefault();
+      miniGames.closeModal();
+    }
+    return;
+  }
   if (modalOpen || multiplayer.isChatFocused()) return;
 
   if (e.code === 'Enter' && !e.repeat && !paused) {
@@ -4340,6 +4392,11 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && !e.repeat && !freeCamMode) toggleComputerLabSeat();
   if (e.code === 'KeyE' && !e.repeat && !freeCamMode) handleCoffeeAction();
   if (e.code === 'KeyG' && !e.repeat && !freeCamMode) throwEquippedItem();
+  if (e.code === 'KeyM' && !e.repeat) {
+    clearMovementKeys();
+    releasePointerWithoutPause();
+    miniGames.openModal();
+  }
   if (e.code === 'KeyV') toggleFreeCam();
   if (e.code === 'KeyT') cycleTimeOfDay();
   if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean-hud');
@@ -4448,7 +4505,7 @@ function setSeatHintCached(visible, text = '') {
 }
 
 function updatePlayer(dt) {
-  if (paused || freeCamMode || modalOpen) {
+  if (paused || freeCamMode || modalOpen || miniGames?.isMovementLocked()) {
     isLocalMoving = false;
     isLocalSprinting = false;
     mobileControls.setSitState({ visible: false });
@@ -5092,6 +5149,7 @@ function animate() {
   updatePlayer(dt);
   updateThrownProps(dt);
   multiplayer.update(dt);
+  miniGames.update(dt);
   updateCameraForStructure();
   updateInteriorVisibility();
   lightPoolTimer += dt;

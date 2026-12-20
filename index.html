@@ -1126,6 +1126,166 @@
         z-index: 25;
       }
       #coffeeToast.visible { opacity: 1; }
+      #mgHud {
+        position: fixed;
+        top: max(10px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(11, 18, 34, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        color: #f8fafc;
+        font-size: 12px;
+        font-weight: 600;
+        z-index: 21;
+        pointer-events: none;
+        max-width: 90vw;
+      }
+      #mgHud.visible { display: inline-flex; }
+      .mg-pill {
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(51, 65, 85, 0.85);
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .mg-pill.blue { background: rgba(37, 99, 235, 0.88); }
+      .mg-pill.red { background: rgba(220, 38, 38, 0.88); }
+      .mg-pill.green { background: rgba(22, 163, 74, 0.88); }
+      .mg-pill.amber { background: rgba(217, 119, 6, 0.88); }
+      #mgBanner {
+        position: fixed;
+        top: 22%;
+        left: 50%;
+        transform: translateX(-50%) scale(0.95);
+        padding: 12px 24px;
+        border-radius: 14px;
+        background: rgba(2, 6, 23, 0.92);
+        border: 2px solid #fbbf24;
+        color: #fbbf24;
+        font-size: clamp(18px, 3.6vw, 28px);
+        font-weight: 900;
+        letter-spacing: 0.04em;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+        z-index: 26;
+      }
+      #mgBanner.visible {
+        opacity: 1;
+        transform: translateX(-50%) scale(1);
+      }
+      #hsBlindfold {
+        position: fixed;
+        inset: 0;
+        z-index: 22;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        background: rgba(2, 6, 23, 0.93);
+        color: #f8fafc;
+        text-align: center;
+        padding: 20px;
+      }
+      #hsBlindfold.visible { display: flex; }
+      #hsBlindfold h2 { font-size: 24px; color: #f43f5e; }
+      #hsBlindfoldTimer { font-size: 46px; font-weight: 900; color: #fde68a; font-variant-numeric: tabular-nums; }
+      #mgActionBtn {
+        position: fixed;
+        bottom: calc(max(18px, env(safe-area-inset-bottom)) + 68px);
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        z-index: 22;
+        padding: 10px 18px;
+        border-radius: 999px;
+        border: 2px solid #38bdf8;
+        background: rgba(15, 23, 42, 0.92);
+        color: #f8fafc;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 800;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      #mgActionBtn.visible { display: inline-flex; align-items: center; gap: 6px; }
+      #mgActionBtn.kick { border-color: #38bdf8; background: rgba(12, 74, 110, 0.94); }
+      #mgActionBtn.catch { border-color: #f43f5e; background: rgba(159, 18, 57, 0.94); }
+      #miniGamesModal {
+        position: fixed;
+        inset: 0;
+        z-index: 33;
+        display: none;
+        place-items: center;
+        background: rgba(2, 6, 23, 0.72);
+        color: #f8fafc;
+        backdrop-filter: blur(7px);
+      }
+      #miniGamesModal.visible { display: grid; }
+      .mg-card {
+        width: min(460px, 94vw);
+        max-height: 90dvh;
+        overflow-y: auto;
+        padding: 20px 22px;
+        border-radius: 14px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(15, 23, 42, 0.96);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .mg-section {
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        border-radius: 11px;
+        padding: 12px 13px;
+        background: rgba(30, 41, 59, 0.6);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .mg-section h3 { font-size: 15px; color: #fde68a; }
+      .mg-section p { font-size: 12px; color: #cbd5e1; line-height: 1.4; }
+      .mg-status { font-size: 11.5px; color: #93c5fd; font-weight: 600; }
+      .mg-btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .mg-btn {
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        background: #334155;
+        color: #f8fafc;
+        border-radius: 7px;
+        padding: 7px 11px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .mg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .mg-btn.blue { background: #2563eb; border-color: #93c5fd; }
+      .mg-btn.red { background: #dc2626; border-color: #fca5a5; }
+      .mg-btn.green { background: #16a34a; border-color: #86efac; }
+      .mg-btn.amber { background: #d97706; border-color: #fde68a; }
+      #pauseGamesBtn {
+        padding: 9px 14px;
+        border: 0;
+        border-radius: 7px;
+        background: #0284c7;
+        color: white;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
     </style>
   </head>
   <body class="clean-hud">
@@ -1199,8 +1359,9 @@
       <kbd>8</kbd> Canteen  · 
       <kbd>9</kbd> Cafe  · 
       <kbd>F</kbd> Sit/Stand  · 
-      <kbd>E</kbd> Coffee/Shop  · 
+      <kbd>E</kbd> Coffee/Shop/Kick/Catch  · 
       <kbd>G</kbd> Throw  · 
+      <kbd>M</kbd> Games  · 
       <kbd>V</kbd> Free Cam  · 
       <kbd>T</kbd> Time  · 
       <kbd>H</kbd> Hide UI  · 
@@ -1208,6 +1369,14 @@
       Click scene to capture mouse
     </div>
     <button id="mobileHudRestoreBtn" type="button" aria-label="Show game menu">☰ Menu</button>
+    <div id="mgHud" aria-live="polite"></div>
+    <div id="mgBanner" aria-live="assertive"></div>
+    <div id="hsBlindfold" aria-hidden="true">
+      <h2>🕵️ You are the Seeker!</h2>
+      <p>Waiting at Gate 1 while Hiders scatter across the campus &amp; Polytechnic...</p>
+      <div id="hsBlindfoldTimer">25s</div>
+    </div>
+    <button id="mgActionBtn" type="button"></button>
     <div id="coffeeToast" aria-live="polite"></div>
     <div id="seatHint" aria-live="polite"></div>
     <div id="mobileControls" aria-label="Touch controls">
@@ -1215,6 +1384,7 @@
         <div id="mobileJoystickKnob"></div>
       </div>
       <div id="mobileQuickBar">
+        <button id="mobileGamesBtn" class="mobile-pill-btn" type="button">🎮 Games</button>
         <button id="mobilePlacesBtn" class="mobile-pill-btn" type="button">Places</button>
         <div id="mobileTeleportDrawer" aria-label="Campus locations"></div>
         <button id="mobileTimeBtn" class="mobile-pill-btn" type="button">Time</button>
@@ -1240,6 +1410,7 @@
         <p>Tune graphics or customize your avatar.</p>
         <div class="pause-actions">
           <button id="resumeButton" type="button">Resume</button>
+          <button id="pauseGamesBtn" type="button">🎮 Games</button>
           <button id="editAvatarButton" type="button">Edit Avatar</button>
         </div>
         <div class="gfx-panel" aria-label="Graphics settings">
@@ -1326,6 +1497,41 @@
         </div>
         <p id="pauseStatus" aria-live="polite">Click Resume to continue.</p>
       </section>
+    </div>
+    <div id="miniGamesModal" aria-hidden="true">
+      <div class="mg-card" role="dialog" aria-modal="true" aria-labelledby="mgTitle">
+        <div class="shop-header">
+          <h2 id="mgTitle" style="font-size:19px; color:#fde68a;">🎮 Campus Mini-Games</h2>
+          <button id="mgCloseBtn" class="mg-btn" type="button">Close (Esc)</button>
+        </div>
+        <div class="mg-section">
+          <h3>⚽ Turf Football &amp; Penalty Shootout</h3>
+          <p>Walk/sprint into the ball to dribble on the Sports Turf and press <strong>E / Kick</strong> to shoot. Blue attacks +X, Red attacks -X. Works solo for practice or 2–10 players!</p>
+          <div id="mgFbStatus" class="mg-status">Status: Idle</div>
+          <div class="mg-btn-row">
+            <button id="mgFbBlueBtn" class="mg-btn blue" type="button">Join Blue</button>
+            <button id="mgFbRedBtn" class="mg-btn red" type="button">Join Red</button>
+            <button id="mgFbLeaveBtn" class="mg-btn" type="button">Leave</button>
+          </div>
+          <div class="mg-btn-row">
+            <button id="mgFbStartMatchBtn" class="mg-btn green" type="button">Start 2m Match</button>
+            <button id="mgFbStartPenaltyBtn" class="mg-btn amber" type="button">Start Penalties</button>
+            <button id="mgFbResetBallBtn" class="mg-btn" type="button" disabled>Reset Ball</button>
+            <button id="mgFbStopBtn" class="mg-btn" type="button" disabled>Stop</button>
+          </div>
+        </div>
+        <div class="mg-section">
+          <h3>🕵️ Hide &amp; Seek (Polytechnic + Campus)</h3>
+          <p>Needs <strong>2+ players</strong>. Seekers wait at Gate 1 for 25 s while Hiders run across all 3 Polytechnic floors, balconies, Cafe &amp; Canteen. Nametags auto-hide! Tag with <strong>E / Catch</strong>.</p>
+          <div id="mgHsStatus" class="mg-status">Joined: 0 (Need 2+ players)</div>
+          <div class="mg-btn-row">
+            <button id="mgHsJoinBtn" class="mg-btn blue" type="button">Join Lobby</button>
+            <button id="mgHsLeaveBtn" class="mg-btn" type="button">Leave</button>
+            <button id="mgHsStartBtn" class="mg-btn green" type="button">Start Round</button>
+            <button id="mgHsStopBtn" class="mg-btn" type="button" disabled>Stop</button>
+          </div>
+        </div>
+      </div>
     </div>
     <div id="stationeryModal" aria-hidden="true">
       <div class="shop-card" role="dialog" aria-modal="true" aria-labelledby="shopTitle">

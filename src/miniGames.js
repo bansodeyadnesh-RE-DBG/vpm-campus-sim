@@ -1,0 +1,610 @@
+import * as THREE from 'three';
+
+function createSoccerBallTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Subtle seam panels
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.28)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x <= 256; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 128);
+    ctx.stroke();
+  }
+
+  // Classic crisp pentagon patch pattern
+  const drawPatch = (cx, cy, r) => {
+    ctx.fillStyle = '#111827';
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+  for (let row = 0; row < 3; row++) {
+    const cy = 22 + row * 42;
+    const offset = row % 2 === 1 ? 32 : 0;
+    for (let cx = 16 + offset; cx < 256; cx += 64) {
+      drawPatch(cx, cy, 13);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBallShadowTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, 'rgba(0,0,0,0.48)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function formatClock(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+export function createMiniGamesManager({
+  scene,
+  getLocalPlayer,
+  getSelfId,
+  getRemotePlayers,
+  getOnlineCount,
+  sendPacket,
+  onTeleportToTurf,
+  onTeleportToGate1,
+  onToast,
+  onModalVisibilityChange,
+}) {
+  // --- 3D Soccer Ball + Ground Contact Shadow ---
+  const ballGeo = new THREE.SphereGeometry(0.36, 18, 14);
+  const ballMat = new THREE.MeshStandardMaterial({
+    map: createSoccerBallTexture(),
+    roughness: 0.42,
+    metalness: 0.05,
+  });
+  const ballMesh = new THREE.Mesh(ballGeo, ballMat);
+  ballMesh.visible = false;
+  scene.add(ballMesh);
+
+  const ballShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 0.95),
+    new THREE.MeshBasicMaterial({
+      map: createBallShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  ballShadow.rotation.x = -Math.PI / 2;
+  ballShadow.position.y = 0.08;
+  ballShadow.visible = false;
+  scene.add(ballShadow);
+
+  const ballTarget = new THREE.Vector3(0, 0.36, 0);
+  let ballVelX = 0;
+  let ballVelZ = 0;
+  let pitchInfo = null;
+
+  // --- Shared Role / Team Ring Materials ---
+  const ringGeo = new THREE.RingGeometry(0.56, 0.72, 20);
+  ringGeo.rotateX(-Math.PI / 2);
+  const blueRingMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, side: THREE.DoubleSide });
+  const redRingMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide });
+  const seekerRingMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide });
+  const caughtRingMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide });
+  const avatarRings = new Map(); // avatar uuid -> Mesh
+
+  // --- Game State Mirrors ---
+  let fbState = {
+    phase: 'idle',
+    mode: 'match',
+    ball: { x: 0, y: 0.36, z: 0, vx: 0, vz: 0 },
+    scoreBlue: 0,
+    scoreRed: 0,
+    timeLeft: 120,
+    teams: {},
+    penalty: { round: 1, maxRounds: 3, turn: 'blue', shooterId: null, keeperId: null, shotsTakenBlue: 0, shotsTakenRed: 0 },
+  };
+  let hsState = {
+    phase: 'idle',
+    phaseEndsAt: 0,
+    participants: [],
+    seekerIds: [],
+    caughtIds: [],
+    winner: null,
+  };
+
+  let modalOpen = false;
+  let bannerTimer = null;
+  let kickCooldown = 0;
+  let lastActionType = null; // 'kick' | 'catch' | null
+  let lastCatchTargetId = null;
+
+  // --- DOM Elements ---
+  const modalEl = document.getElementById('miniGamesModal');
+  const closeBtnEl = document.getElementById('mgCloseBtn');
+  const openHudBtnEl = document.getElementById('mobileGamesBtn');
+  const openPauseBtnEl = document.getElementById('pauseGamesBtn');
+  const hudEl = document.getElementById('mgHud');
+  const bannerEl = document.getElementById('mgBanner');
+  const blindfoldEl = document.getElementById('hsBlindfold');
+  const blindfoldTimerEl = document.getElementById('hsBlindfoldTimer');
+  const actionBtnEl = document.getElementById('mgActionBtn');
+
+  // Lobby Controls
+  const fbJoinBlueBtn = document.getElementById('mgFbBlueBtn');
+  const fbJoinRedBtn = document.getElementById('mgFbRedBtn');
+  const fbLeaveBtn = document.getElementById('mgFbLeaveBtn');
+  const fbStartMatchBtn = document.getElementById('mgFbStartMatchBtn');
+  const fbStartPenaltyBtn = document.getElementById('mgFbStartPenaltyBtn');
+  const fbResetBallBtn = document.getElementById('mgFbResetBallBtn');
+  const fbStopBtn = document.getElementById('mgFbStopBtn');
+  const fbStatusEl = document.getElementById('mgFbStatus');
+
+  const hsJoinBtn = document.getElementById('mgHsJoinBtn');
+  const hsLeaveBtn = document.getElementById('mgHsLeaveBtn');
+  const hsStartBtn = document.getElementById('mgHsStartBtn');
+  const hsStopBtn = document.getElementById('mgHsStopBtn');
+  const hsStatusEl = document.getElementById('mgHsStatus');
+
+  function showBanner(text, color = '#fbbf24', duration = 2400) {
+    if (!bannerEl) return;
+    bannerEl.textContent = text;
+    bannerEl.style.borderColor = color;
+    bannerEl.style.color = color;
+    bannerEl.classList.add('visible');
+    if (bannerTimer) clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => {
+      bannerEl.classList.remove('visible');
+    }, duration);
+  }
+
+  function openModal() {
+    if (!modalEl) return;
+    modalOpen = true;
+    modalEl.classList.add('visible');
+    modalEl.setAttribute('aria-hidden', 'false');
+    renderLobby();
+    onModalVisibilityChange?.(true);
+  }
+
+  function closeModal() {
+    if (!modalEl) return;
+    modalOpen = false;
+    modalEl.classList.remove('visible');
+    modalEl.setAttribute('aria-hidden', 'true');
+    onModalVisibilityChange?.(false);
+  }
+
+  function setAvatarRing(avatar, mat) {
+    let ring = avatarRings.get(avatar.uuid);
+    if (!mat) {
+      if (ring) ring.visible = false;
+      return;
+    }
+    if (!ring) {
+      ring = new THREE.Mesh(ringGeo, mat);
+      ring.position.y = 0.14;
+      avatar.add(ring);
+      avatarRings.set(avatar.uuid, ring);
+    } else if (ring.material !== mat) {
+      ring.material = mat;
+    }
+    ring.visible = true;
+  }
+
+  function syncPlayerRingsAndNametags() {
+    const selfId = getSelfId();
+    const localPlayer = getLocalPlayer();
+    const remotes = getRemotePlayers();
+    const hideNames = areNametagsHidden();
+
+    // Local player ring
+    let localMat = null;
+    if (hsState.phase !== 'idle' && hsState.seekerIds.includes(selfId)) localMat = seekerRingMat;
+    else if (hsState.phase !== 'idle' && hsState.caughtIds.includes(selfId)) localMat = caughtRingMat;
+    else if (fbState.phase !== 'idle') {
+      const team = fbState.teams?.[selfId];
+      if (team === 'blue') localMat = blueRingMat;
+      else if (team === 'red') localMat = redRingMat;
+    }
+    setAvatarRing(localPlayer, localMat);
+
+    // Remote players rings + Hide & Seek nametag hiding
+    for (const rp of remotes.values()) {
+      let rMat = null;
+      if (hsState.phase !== 'idle' && hsState.seekerIds.includes(rp.id)) rMat = seekerRingMat;
+      else if (hsState.phase !== 'idle' && hsState.caughtIds.includes(rp.id)) rMat = caughtRingMat;
+      else if (fbState.phase !== 'idle') {
+        const team = fbState.teams?.[rp.id];
+        if (team === 'blue') rMat = blueRingMat;
+        else if (team === 'red') rMat = redRingMat;
+      }
+      setAvatarRing(rp.avatar, rMat);
+      if (rp.nametag) {
+        rp.nametag.visible = !hideNames || hsState.caughtIds.includes(rp.id) || hsState.seekerIds.includes(rp.id);
+      }
+    }
+  }
+
+  function renderLobby() {
+    const selfId = getSelfId();
+    const online = getOnlineCount();
+    const fbEntries = Object.values(fbState.teams || {});
+    const bCount = fbEntries.filter((t) => t === 'blue').length;
+    const rCount = fbEntries.filter((t) => t === 'red').length;
+    const myTeam = fbState.teams?.[selfId] || null;
+    if (fbStatusEl) {
+      fbStatusEl.textContent =
+        fbState.phase === 'idle'
+          ? `Status: Idle · Blue ${bCount} vs Red ${rCount}${myTeam ? ` (You: ${myTeam.toUpperCase()})` : ''}`
+          : `LIVE (${fbState.mode === 'penalty' ? 'Penalties' : 'Match'}) · Blue ${fbState.scoreBlue} - ${fbState.scoreRed} Red`;
+    }
+    if (fbStopBtn) fbStopBtn.disabled = fbState.phase === 'idle';
+    if (fbResetBallBtn) fbResetBallBtn.disabled = fbState.phase === 'idle';
+
+    const hsCount = (hsState.participants || []).length;
+    const inHs = selfId && hsState.participants.includes(selfId);
+    if (hsStatusEl) {
+      hsStatusEl.textContent =
+        hsState.phase === 'idle'
+          ? `Joined: ${hsCount} · Online: ${online} (Need 2+ players)${inHs ? ' · Ready!' : ''}`
+          : `LIVE: ${hsState.phase.toUpperCase()} · ${hsState.caughtIds.length} caught / ${Math.max(0, hsCount - hsState.seekerIds.length)} hiders`;
+    }
+    if (hsStopBtn) hsStopBtn.disabled = hsState.phase === 'idle';
+  }
+
+  function renderHud() {
+    if (!hudEl) return;
+    const selfId = getSelfId();
+
+    if (hsState.phase !== 'idle') {
+      const remain = Math.max(0, (hsState.phaseEndsAt - Date.now()) / 1000);
+      const isSeeker = hsState.seekerIds.includes(selfId);
+      const isCaught = hsState.caughtIds.includes(selfId);
+      const role = isSeeker ? 'SEEKER' : isCaught ? 'CAUGHT' : 'HIDER';
+      const totalHiders = Math.max(0, hsState.participants.length - hsState.seekerIds.length);
+      const leftHiders = Math.max(0, totalHiders - hsState.caughtIds.length);
+
+      hudEl.classList.add('visible');
+      hudEl.innerHTML =
+        `<span>🕵️ <strong>HIDE & SEEK</strong></span>` +
+        `<span class="mg-pill">${hsState.phase === 'hiding' ? 'HIDE' : hsState.phase === 'seeking' ? 'SEEK' : 'END'} ${formatClock(remain)}</span>` +
+        `<span class="mg-pill">${leftHiders}/${totalHiders} Left</span>` +
+        `<span class="mg-pill ${isSeeker ? 'red' : isCaught ? 'amber' : 'green'}">${role}</span>`;
+
+      if (blindfoldEl) {
+        const showBlind = hsState.phase === 'hiding' && isSeeker;
+        blindfoldEl.classList.toggle('visible', showBlind);
+        if (blindfoldTimerEl && showBlind) {
+          blindfoldTimerEl.textContent = `${Math.ceil(remain)}s`;
+        }
+      }
+      return;
+    }
+
+    if (blindfoldEl) blindfoldEl.classList.remove('visible');
+
+    if (fbState.phase !== 'idle') {
+      const myTeam = fbState.teams?.[selfId];
+      const tag = fbState.mode === 'penalty'
+        ? `PEN R${fbState.penalty.round} · ${fbState.penalty.turn.toUpperCase()} KICK`
+        : formatClock(fbState.timeLeft);
+      hudEl.classList.add('visible');
+      hudEl.innerHTML =
+        `<span>⚽ <strong>TURF</strong></span>` +
+        `<span class="mg-pill blue">BLUE ${fbState.scoreBlue}</span>` +
+        `<span class="mg-pill red">RED ${fbState.scoreRed}</span>` +
+        `<span class="mg-pill">${tag}</span>` +
+        (myTeam && myTeam !== 'spec'
+          ? `<span class="mg-pill ${myTeam}">${myTeam.toUpperCase()}</span>`
+          : '');
+      return;
+    }
+
+    hudEl.classList.remove('visible');
+  }
+
+  function areNametagsHidden() {
+    return hsState.phase === 'hiding' || hsState.phase === 'seeking';
+  }
+
+  function isMovementLocked() {
+    const selfId = getSelfId();
+    return hsState.phase === 'hiding' && hsState.seekerIds.includes(selfId);
+  }
+
+  function isTeleportBlocked() {
+    const selfId = getSelfId();
+    if (hsState.phase !== 'hiding' && hsState.phase !== 'seeking') return false;
+    return hsState.participants.includes(selfId) && !hsState.caughtIds.includes(selfId);
+  }
+
+  function findNearbyCatchTarget() {
+    const selfId = getSelfId();
+    if (hsState.phase !== 'seeking' || !hsState.seekerIds.includes(selfId)) return null;
+    const localPlayer = getLocalPlayer();
+    const remotes = getRemotePlayers();
+    let best = null;
+    let bestDist = 3.0;
+    for (const rp of remotes.values()) {
+      if (!hsState.participants.includes(rp.id)) continue;
+      if (hsState.seekerIds.includes(rp.id) || hsState.caughtIds.includes(rp.id)) continue;
+      const dY = Math.abs(rp.avatar.position.y - localPlayer.position.y);
+      if (dY > 1.8) continue;
+      const d = Math.hypot(
+        rp.avatar.position.x - localPlayer.position.x,
+        rp.avatar.position.z - localPlayer.position.z
+      );
+      if (d < bestDist) {
+        bestDist = d;
+        best = rp;
+      }
+    }
+    return best;
+  }
+
+  function tryAction() {
+    // Priority 1: Hide & Seek Catch
+    const target = findNearbyCatchTarget();
+    if (target) {
+      sendPacket({ type: 'hs_catch', targetId: target.id });
+      onToast?.(`🎯 Tagged ${target.name}!`);
+      return true;
+    }
+    // Priority 2: Turf Football Kick
+    if (fbState.phase === 'playing' && kickCooldown <= 0) {
+      const localPlayer = getLocalPlayer();
+      const d = Math.hypot(ballTarget.x - localPlayer.position.x, ballTarget.z - localPlayer.position.z);
+      if (d < 3.0 && Math.abs(localPlayer.position.y) < 1.8) {
+        const dirX = Math.sin(localPlayer.rotation.y);
+        const dirZ = Math.cos(localPlayer.rotation.y);
+        const isPenalty = fbState.mode === 'penalty';
+        sendPacket({
+          type: 'fb_kick',
+          dirX,
+          dirZ,
+          power: isPenalty ? 21.0 : 16.5,
+          lift: isPenalty ? 3.1 : 2.6,
+        });
+        kickCooldown = 0.25;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function handleServerMessage(msg) {
+    if (!msg || typeof msg.type !== 'string') return false;
+
+    if (msg.type === 'welcome') {
+      if (pitchInfo) sendPacket({ type: 'fb_pitch', pitch: pitchInfo });
+      if (msg.fbState) handleServerMessage(msg.fbState);
+      if (msg.hsState) handleServerMessage(msg.hsState);
+      return false; // Let multiplayer.js keep processing welcome
+    }
+
+    if (msg.type === 'fb_state') {
+      fbState = msg;
+      if (msg.ball) {
+        ballTarget.set(msg.ball.x, msg.ball.y, msg.ball.z);
+        ballVelX = msg.ball.vx || 0;
+        ballVelZ = msg.ball.vz || 0;
+      }
+      const showBall = msg.phase !== 'idle';
+      ballMesh.visible = showBall;
+      ballShadow.visible = showBall;
+      if (showBall && ballMesh.position.lengthSq() < 0.01) {
+        ballMesh.position.copy(ballTarget);
+      }
+      syncPlayerRingsAndNametags();
+      renderLobby();
+      renderHud();
+      return true;
+    }
+
+    if (msg.type === 'fb_event') {
+      if (msg.event === 'started') {
+        showBanner(msg.mode === 'penalty' ? 'PENALTY SHOOTOUT!' : 'KICKOFF! GO!', '#38bdf8', 2200);
+        onToast?.(`⚽ ${msg.by || 'Someone'} started Turf ${msg.mode === 'penalty' ? 'Penalties' : 'Football'}!`);
+        if (fbState.teams?.[getSelfId()] && fbState.teams[getSelfId()] !== 'spec') {
+          onTeleportToTurf?.();
+        }
+      } else if (msg.event === 'goal') {
+        const col = msg.team === 'blue' ? '#60a5fa' : '#f87171';
+        showBanner(`GOAL! ${msg.team.toUpperCase()} (${msg.scoreBlue}-${msg.scoreRed})`, col, 2400);
+        if (msg.scorer) onToast?.(`⚽ GOAL by ${msg.scorer} for ${msg.team.toUpperCase()}!`);
+      } else if (msg.event === 'miss') {
+        showBanner('MISSED / SAVED!', '#fbbf24', 1600);
+      } else if (msg.event === 'ended') {
+        const title = msg.winner === 'draw' ? `DRAW ${msg.scoreBlue}-${msg.scoreRed}` : `${msg.winner.toUpperCase()} WINS! ${msg.scoreBlue}-${msg.scoreRed}`;
+        showBanner(title, '#34d399', 4000);
+        onToast?.(`🏆 Football Finished: ${title}`);
+      }
+      return true;
+    }
+
+    if (msg.type === 'hs_state') {
+      hsState = msg;
+      syncPlayerRingsAndNametags();
+      renderLobby();
+      renderHud();
+      return true;
+    }
+
+    if (msg.type === 'hs_event') {
+      const selfId = getSelfId();
+      if (msg.event === 'need_players') {
+        onToast?.('🕵️ Need 2+ joined players to start Hide & Seek!');
+      } else if (msg.event === 'hiding') {
+        const isSeeker = hsState.seekerIds.includes(selfId);
+        if (isSeeker) {
+          onTeleportToGate1?.();
+          showBanner('YOU ARE THE SEEKER! WAIT 25s', '#f43f5e', 3000);
+        } else if (hsState.participants.includes(selfId)) {
+          showBanner('HIDE NOW! (25 SECONDS)', '#34d399', 3000);
+        }
+        onToast?.(`🕵️ Hide & Seek started by ${msg.by || 'host'}! Nametags hidden!`);
+      } else if (msg.event === 'seeking') {
+        showBanner('SEEKERS RELEASED!', '#f97316', 2600);
+        onToast?.('🚨 Seekers are loose across campus! Stay hidden!');
+      } else if (msg.event === 'caught') {
+        showBanner(`${msg.hiderName} CAUGHT!`, '#fbbf24', 2200);
+        onToast?.(`🎯 ${msg.seekerName} caught ${msg.hiderName}!`);
+      } else if (msg.event === 'ended') {
+        const txt = msg.winner === 'seekers' ? 'SEEKERS WIN!' : 'HIDERS WIN!';
+        showBanner(txt, msg.winner === 'seekers' ? '#f43f5e' : '#34d399', 4500);
+        onToast?.(`🏆 Hide & Seek Over: ${txt}`);
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  function update(dt) {
+    if (kickCooldown > 0) kickCooldown = Math.max(0, kickCooldown - dt);
+
+    // Smooth soccer ball interpolation & visual rolling spin
+    if (ballMesh.visible) {
+      const lerpAmt = 1 - Math.exp(-15 * dt);
+      ballMesh.position.lerp(ballTarget, lerpAmt);
+      ballMesh.rotation.z -= ballVelX * dt * 2.2;
+      ballMesh.rotation.x += ballVelZ * dt * 2.2;
+      ballShadow.position.set(ballMesh.position.x, 0.085, ballMesh.position.z);
+      const scale = Math.max(0.55, 1.0 - (ballMesh.position.y - 0.36) * 0.14);
+      ballShadow.scale.setScalar(scale);
+    }
+
+    // Refresh timer HUD & blindfold smoothly
+    if (hsState.phase !== 'idle' || fbState.phase !== 'idle') {
+      renderHud();
+      syncPlayerRingsAndNametags();
+    }
+
+    // Dynamic Kick / Catch action button visibility
+    if (actionBtnEl) {
+      const target = findNearbyCatchTarget();
+      if (target) {
+        if (lastActionType !== 'catch' || lastCatchTargetId !== target.id) {
+          lastActionType = 'catch';
+          lastCatchTargetId = target.id;
+          actionBtnEl.textContent = `🎯 Catch ${target.name} [E]`;
+          actionBtnEl.classList.add('visible', 'catch');
+          actionBtnEl.classList.remove('kick');
+        }
+      } else if (fbState.phase === 'playing') {
+        const p = getLocalPlayer();
+        const nearBall =
+          Math.hypot(ballTarget.x - p.position.x, ballTarget.z - p.position.z) < 3.0 &&
+          Math.abs(p.position.y) < 1.8;
+        if (nearBall) {
+          if (lastActionType !== 'kick') {
+            lastActionType = 'kick';
+            lastCatchTargetId = null;
+            actionBtnEl.textContent = '⚽ Kick [E]';
+            actionBtnEl.classList.add('visible', 'kick');
+            actionBtnEl.classList.remove('catch');
+          }
+        } else if (lastActionType !== null) {
+          lastActionType = null;
+          actionBtnEl.classList.remove('visible', 'kick', 'catch');
+        }
+      } else if (lastActionType !== null) {
+        lastActionType = null;
+        actionBtnEl.classList.remove('visible', 'kick', 'catch');
+      }
+    }
+  }
+
+  // --- Wire UI Listeners ---
+  openHudBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openModal();
+  });
+  openPauseBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openModal();
+  });
+  closeBtnEl?.addEventListener('click', closeModal);
+  actionBtnEl?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    tryAction();
+  });
+
+  fbJoinBlueBtn?.addEventListener('click', () => {
+    sendPacket({ type: 'fb_join', team: 'blue' });
+    onTeleportToTurf?.();
+    closeModal();
+  });
+  fbJoinRedBtn?.addEventListener('click', () => {
+    sendPacket({ type: 'fb_join', team: 'red' });
+    onTeleportToTurf?.();
+    closeModal();
+  });
+  fbLeaveBtn?.addEventListener('click', () => sendPacket({ type: 'fb_leave' }));
+  fbStartMatchBtn?.addEventListener('click', () => {
+    sendPacket({ type: 'fb_start', mode: 'match' });
+    closeModal();
+  });
+  fbStartPenaltyBtn?.addEventListener('click', () => {
+    sendPacket({ type: 'fb_start', mode: 'penalty' });
+    closeModal();
+  });
+  fbResetBallBtn?.addEventListener('click', () => sendPacket({ type: 'fb_reset_ball' }));
+  fbStopBtn?.addEventListener('click', () => sendPacket({ type: 'fb_stop' }));
+
+  hsJoinBtn?.addEventListener('click', () => {
+    sendPacket({ type: 'hs_join' });
+    onToast?.('🕵️ Joined Hide & Seek lobby!');
+  });
+  hsLeaveBtn?.addEventListener('click', () => {
+    sendPacket({ type: 'hs_leave' });
+    onToast?.('Left Hide & Seek.');
+  });
+  hsStartBtn?.addEventListener('click', () => {
+    sendPacket({ type: 'hs_start' });
+    closeModal();
+  });
+  hsStopBtn?.addEventListener('click', () => sendPacket({ type: 'hs_stop' }));
+
+  return {
+    setPitchInfo: (info) => {
+      pitchInfo = info;
+      sendPacket({ type: 'fb_pitch', pitch: info });
+    },
+    handleServerMessage,
+    update,
+    tryAction,
+    isMovementLocked,
+    isTeleportBlocked,
+    areNametagsHidden,
+    openModal,
+    closeModal,
+    isModalOpen: () => modalOpen,
+  };
+}

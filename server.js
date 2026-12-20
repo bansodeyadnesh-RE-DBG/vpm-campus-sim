@@ -46,6 +46,420 @@ const MAX_CHAT_HISTORY = 25;
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS) || 100;
 let currentTimeIndex = 0;
 
+// =========================================================================
+// MULTIPLAYER MINI-GAMES: 1) Turf Football  &  2) Campus Hide & Seek
+// =========================================================================
+const DEFAULT_PITCH = {
+  cx: -3.5,
+  cz: 132.0,
+  angle: 0,
+  pitchLength: 52,
+  pitchWidth: 32,
+  goalWidth: 7.2,
+};
+
+const football = {
+  phase: 'idle', // 'idle' | 'playing' | 'goal_pause' | 'ended'
+  mode: 'match', // 'match' | 'penalty'
+  pitch: { ...DEFAULT_PITCH },
+  ball: { x: 0, y: 0.36, z: 0, vx: 0, vy: 0, vz: 0 },
+  scoreBlue: 0,
+  scoreRed: 0,
+  timeLeft: 120,
+  roundEndsAt: 0,
+  pauseUntil: 0,
+  players: new Map(), // id -> 'blue' | 'red' | 'spec'
+  lastKickerId: null,
+  kickGraceUntil: 0,
+  penalty: {
+    round: 1,
+    maxRounds: 3,
+    turn: 'blue', // team currently shooting
+    shooterId: null,
+    keeperId: null,
+    shotsTakenBlue: 0,
+    shotsTakenRed: 0,
+    shotClockEndsAt: 0,
+    orderIdxBlue: 0,
+    orderIdxRed: 0,
+  },
+  intervalId: null,
+  lastTickAt: 0,
+};
+
+const hideSeek = {
+  phase: 'idle', // 'idle' | 'hiding' | 'seeking' | 'ended'
+  phaseEndsAt: 0,
+  participants: new Set(),
+  seekerIds: new Set(),
+  caughtIds: new Set(),
+  winner: null, // 'seekers' | 'hiders' | null
+  timerId: null,
+};
+
+function toPitchLocal(x, z) {
+  const dx = x - football.pitch.cx;
+  const dz = z - football.pitch.cz;
+  const c = Math.cos(football.pitch.angle);
+  const s = Math.sin(football.pitch.angle);
+  // Inverse of Three.js rotation.y = -angle (matches markings group in main.js)
+  return { lx: dx * c + dz * s, lz: -dx * s + dz * c };
+}
+
+function fromPitchLocal(lx, lz) {
+  const c = Math.cos(football.pitch.angle);
+  const s = Math.sin(football.pitch.angle);
+  return {
+    x: football.pitch.cx + lx * c - lz * s,
+    z: football.pitch.cz + lx * s + lz * c,
+  };
+}
+
+function resetFootballBall(lx = 0, lz = 0) {
+  const wp = fromPitchLocal(lx, lz);
+  football.ball.x = wp.x;
+  football.ball.y = 0.36;
+  football.ball.z = wp.z;
+  football.ball.vx = 0;
+  football.ball.vy = 0;
+  football.ball.vz = 0;
+  football.lastKickerId = null;
+}
+
+function getTeamIds(team) {
+  const ids = [];
+  for (const [id, t] of football.players.entries()) {
+    if (t === team && players.has(id)) ids.push(id);
+  }
+  return ids;
+}
+
+function pickPenaltyTurn() {
+  const blueIds = getTeamIds('blue');
+  const redIds = getTeamIds('red');
+  const shootTeam = football.penalty.turn;
+  const attackers = shootTeam === 'blue' ? blueIds : redIds;
+  const defenders = shootTeam === 'blue' ? redIds : blueIds;
+
+  if (shootTeam === 'blue') {
+    football.penalty.shooterId = attackers.length ? attackers[football.penalty.orderIdxBlue++ % attackers.length] : null;
+    football.penalty.keeperId = defenders.length ? defenders[football.penalty.orderIdxRed % defenders.length] : null;
+  } else {
+    football.penalty.shooterId = attackers.length ? attackers[football.penalty.orderIdxRed++ % attackers.length] : null;
+    football.penalty.keeperId = defenders.length ? defenders[football.penalty.orderIdxBlue % defenders.length] : null;
+  }
+  const dir = shootTeam === 'blue' ? 1 : -1;
+  const spotX = dir * Math.max(8, football.pitch.pitchLength / 2 - 9.5);
+  resetFootballBall(spotX, 0);
+  football.penalty.shotClockEndsAt = Date.now() + 18000;
+}
+
+function buildFootballSnapshot() {
+  const teams = {};
+  for (const [id, team] of football.players.entries()) {
+    if (players.has(id)) teams[id] = team;
+  }
+  return {
+    type: 'fb_state',
+    phase: football.phase,
+    mode: football.mode,
+    ball: {
+      x: Number(football.ball.x.toFixed(2)),
+      y: Number(football.ball.y.toFixed(2)),
+      z: Number(football.ball.z.toFixed(2)),
+      vx: Number(football.ball.vx.toFixed(2)),
+      vz: Number(football.ball.vz.toFixed(2)),
+    },
+    scoreBlue: football.scoreBlue,
+    scoreRed: football.scoreRed,
+    timeLeft: Math.max(0, Math.ceil(football.timeLeft)),
+    teams,
+    penalty: {
+      round: football.penalty.round,
+      maxRounds: football.penalty.maxRounds,
+      turn: football.penalty.turn,
+      shooterId: football.penalty.shooterId,
+      keeperId: football.penalty.keeperId,
+      shotsTakenBlue: football.penalty.shotsTakenBlue,
+      shotsTakenRed: football.penalty.shotsTakenRed,
+    },
+  };
+}
+
+function broadcastFootballState() {
+  broadcast(buildFootballSnapshot());
+}
+
+function stopFootballLoop() {
+  if (football.intervalId) {
+    clearInterval(football.intervalId);
+    football.intervalId = null;
+  }
+}
+
+function finishFootballMatch(reason = 'time') {
+  football.phase = 'ended';
+  stopFootballLoop();
+  const winner =
+    football.scoreBlue > football.scoreRed
+      ? 'blue'
+      : football.scoreRed > football.scoreBlue
+        ? 'red'
+        : 'draw';
+  broadcast({
+    type: 'fb_event',
+    event: 'ended',
+    winner,
+    scoreBlue: football.scoreBlue,
+    scoreRed: football.scoreRed,
+    reason,
+  });
+  broadcastFootballState();
+  setTimeout(() => {
+    if (football.phase === 'ended') {
+      football.phase = 'idle';
+      resetFootballBall(0, 0);
+      broadcastFootballState();
+    }
+  }, 6000);
+}
+
+function advancePenaltyAfterShot(scored) {
+  if (football.penalty.turn === 'blue') {
+    football.penalty.shotsTakenBlue += 1;
+    football.penalty.turn = 'red';
+  } else {
+    football.penalty.shotsTakenRed += 1;
+    football.penalty.turn = 'blue';
+    football.penalty.round += 1;
+  }
+  const doneBase =
+    football.penalty.shotsTakenBlue >= football.penalty.maxRounds &&
+    football.penalty.shotsTakenRed >= football.penalty.maxRounds;
+  const balanced = football.penalty.shotsTakenBlue === football.penalty.shotsTakenRed;
+
+  if (doneBase && balanced && football.scoreBlue !== football.scoreRed) {
+    finishFootballMatch('penalty');
+    return;
+  }
+  football.phase = 'goal_pause';
+  football.pauseUntil = Date.now() + (scored ? 2200 : 1600);
+  broadcastFootballState();
+}
+
+function startFootballLoop() {
+  stopFootballLoop();
+  football.lastTickAt = Date.now();
+  football.intervalId = setInterval(() => {
+    const now = Date.now();
+    const dt = Math.min(0.12, (now - football.lastTickAt) / 1000);
+    football.lastTickAt = now;
+
+    if (football.phase === 'idle' || football.phase === 'ended') {
+      stopFootballLoop();
+      return;
+    }
+
+    if (football.phase === 'goal_pause') {
+      if (now >= football.pauseUntil) {
+        football.phase = 'playing';
+        if (football.mode === 'penalty') {
+          pickPenaltyTurn();
+        } else {
+          resetFootballBall(0, 0);
+        }
+        broadcastFootballState();
+      }
+      return;
+    }
+
+    // Match timer countdown
+    if (football.mode === 'match') {
+      football.timeLeft = Math.max(0, (football.roundEndsAt - now) / 1000);
+      if (football.timeLeft <= 0) {
+        finishFootballMatch('time');
+        return;
+      }
+    } else if (now >= football.penalty.shotClockEndsAt) {
+      broadcast({ type: 'fb_event', event: 'miss', team: football.penalty.turn });
+      advancePenaltyAfterShot(false);
+      return;
+    }
+
+    // Authoritative light dribble push when players walk/sprint into the ball
+    const ball = football.ball;
+    for (const [id, p] of players.entries()) {
+      if (!football.players.has(id) || football.players.get(id) === 'spec') continue;
+      if (id === football.lastKickerId && now < football.kickGraceUntil) continue;
+      if (p.y > 1.8) continue;
+      const dx = ball.x - p.x;
+      const dz = ball.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.1 && dist > 0.01 && ball.y < 1.25) {
+        const push = p.isSprinting ? 7.8 : p.isMoving ? 4.8 : 2.2;
+        const nx = dx / dist;
+        const nz = dz / dist;
+        ball.vx = ball.vx * 0.45 + nx * push;
+        ball.vz = ball.vz * 0.45 + nz * push;
+        football.lastKickerId = id;
+      }
+    }
+
+    // Ball physics integration
+    ball.vy -= 18.0 * dt;
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+    ball.z += ball.vz * dt;
+
+    if (ball.y <= 0.36) {
+      ball.y = 0.36;
+      if (Math.abs(ball.vy) > 1.4) {
+        ball.vy = -ball.vy * 0.56;
+      } else {
+        ball.vy = 0;
+      }
+      const friction = Math.pow(0.58, dt);
+      ball.vx *= friction;
+      ball.vz *= friction;
+    } else {
+      const drag = Math.pow(0.86, dt);
+      ball.vx *= drag;
+      ball.vz *= drag;
+    }
+
+    // Pitch bounds & goal detection
+    const { lx, lz } = toPitchLocal(ball.x, ball.z);
+    const halfL = football.pitch.pitchLength / 2;
+    const halfW = football.pitch.pitchWidth / 2;
+    const halfG = football.pitch.goalWidth / 2;
+    const inGoalMouth = Math.abs(lz) < halfG - 0.1 && ball.y < 2.3;
+
+    let scoredTeam = null;
+    if (lx > halfL - 0.2 && inGoalMouth) {
+      scoredTeam = 'blue'; // Blue attacks +X end
+    } else if (lx < -halfL + 0.2 && inGoalMouth) {
+      scoredTeam = 'red'; // Red attacks -X end
+    }
+
+    if (scoredTeam) {
+      if (scoredTeam === 'blue') football.scoreBlue += 1;
+      else football.scoreRed += 1;
+      const scorer = football.lastKickerId ? players.get(football.lastKickerId) : null;
+      broadcast({
+        type: 'fb_event',
+        event: 'goal',
+        team: scoredTeam,
+        scorer: scorer?.name || '',
+        scoreBlue: football.scoreBlue,
+        scoreRed: football.scoreRed,
+      });
+      if (football.mode === 'penalty') {
+        advancePenaltyAfterShot(true);
+      } else {
+        football.phase = 'goal_pause';
+        football.pauseUntil = now + 2200;
+        broadcastFootballState();
+      }
+      return;
+    }
+
+    // Rebound off perimeter walls if not inside goal mouth
+    let clamped = false;
+    let nlx = lx;
+    let nlz = lz;
+    const c = Math.cos(football.pitch.angle);
+    const s = Math.sin(football.pitch.angle);
+    let lvX = ball.vx * c + ball.vz * s;
+    let lvZ = -ball.vx * s + ball.vz * c;
+
+    if (nlx > halfL - 0.36) {
+      nlx = halfL - 0.36;
+      lvX = -Math.abs(lvX) * 0.65;
+      clamped = true;
+    } else if (nlx < -halfL + 0.36) {
+      nlx = -halfL + 0.36;
+      lvX = Math.abs(lvX) * 0.65;
+      clamped = true;
+    }
+    if (nlz > halfW - 0.36) {
+      nlz = halfW - 0.36;
+      lvZ = -Math.abs(lvZ) * 0.65;
+      clamped = true;
+    } else if (nlz < -halfW + 0.36) {
+      nlz = -halfW + 0.36;
+      lvZ = Math.abs(lvZ) * 0.65;
+      clamped = true;
+    }
+    if (clamped) {
+      const wp = fromPitchLocal(nlx, nlz);
+      ball.x = wp.x;
+      ball.z = wp.z;
+      ball.vx = lvX * c - lvZ * s;
+      ball.vz = lvX * s + lvZ * c;
+      if (football.mode === 'penalty' && Math.abs(nlx) >= halfL - 0.45) {
+        broadcast({ type: 'fb_event', event: 'miss', team: football.penalty.turn });
+        advancePenaltyAfterShot(false);
+        return;
+      }
+    }
+
+    broadcastFootballState();
+  }, 83); // ~12 Hz, ultra-lightweight JSON (~100 B/tick)
+}
+
+function buildHideSeekSnapshot() {
+  return {
+    type: 'hs_state',
+    phase: hideSeek.phase,
+    phaseEndsAt: hideSeek.phaseEndsAt,
+    participants: Array.from(hideSeek.participants).filter((id) => players.has(id)),
+    seekerIds: Array.from(hideSeek.seekerIds).filter((id) => players.has(id)),
+    caughtIds: Array.from(hideSeek.caughtIds).filter((id) => players.has(id)),
+    winner: hideSeek.winner,
+  };
+}
+
+function broadcastHideSeekState() {
+  broadcast(buildHideSeekSnapshot());
+}
+
+function clearHideSeekTimer() {
+  if (hideSeek.timerId) {
+    clearTimeout(hideSeek.timerId);
+    hideSeek.timerId = null;
+  }
+}
+
+function endHideSeekRound(winner) {
+  clearHideSeekTimer();
+  hideSeek.phase = 'ended';
+  hideSeek.winner = winner;
+  hideSeek.phaseEndsAt = Date.now() + 6500;
+  broadcast({ type: 'hs_event', event: 'ended', winner });
+  broadcastHideSeekState();
+  hideSeek.timerId = setTimeout(() => {
+    hideSeek.phase = 'idle';
+    hideSeek.seekerIds.clear();
+    hideSeek.caughtIds.clear();
+    hideSeek.winner = null;
+    hideSeek.phaseEndsAt = 0;
+    broadcastHideSeekState();
+  }, 6500);
+}
+
+function checkHideSeekAllCaught() {
+  if (hideSeek.phase !== 'seeking') return;
+  let remainingHiders = 0;
+  for (const id of hideSeek.participants) {
+    if (!players.has(id)) continue;
+    if (hideSeek.seekerIds.has(id)) continue;
+    if (!hideSeek.caughtIds.has(id)) remainingHiders += 1;
+  }
+  if (remainingHiders === 0) {
+    endHideSeekRound('seekers');
+  }
+}
+
 function sanitizeName(raw, fallbackId) {
   const cleaned = String(raw ?? '')
     .replace(/[\u0000-\u001f\u007f]/g, '')
@@ -268,6 +682,8 @@ wss.on('connection', (ws) => {
           players: Array.from(players.values()),
           chatHistory,
           timeIndex: currentTimeIndex,
+          fbState: buildFootballSnapshot(),
+          hsState: buildHideSeekSnapshot(),
         });
         broadcast({ type: 'player_joined', player }, id);
       } else {
@@ -357,13 +773,210 @@ wss.on('connection', (ws) => {
         chatHistory.shift();
       }
       broadcast(chatEntry);
+      return;
+    }
+
+    // --- Turf Football & Penalty Shootout Events ---
+    if (msg.type === 'fb_pitch' && msg.pitch) {
+      if (football.phase === 'idle') {
+        football.pitch = {
+          cx: clampCoord(msg.pitch.cx, -600, 600, DEFAULT_PITCH.cx),
+          cz: clampCoord(msg.pitch.cz, -600, 600, DEFAULT_PITCH.cz),
+          angle: clampCoord(msg.pitch.angle, -10, 10, 0),
+          pitchLength: clampCoord(msg.pitch.pitchLength, 20, 90, DEFAULT_PITCH.pitchLength),
+          pitchWidth: clampCoord(msg.pitch.pitchWidth, 14, 60, DEFAULT_PITCH.pitchWidth),
+          goalWidth: clampCoord(msg.pitch.goalWidth, 4, 12, DEFAULT_PITCH.goalWidth),
+        };
+        resetFootballBall(0, 0);
+      }
+      return;
+    }
+
+    if (msg.type === 'fb_join') {
+      const requested = msg.team === 'blue' || msg.team === 'red' || msg.team === 'spec' ? msg.team : null;
+      if (requested) {
+        football.players.set(id, requested);
+      } else {
+        const bCount = getTeamIds('blue').length;
+        const rCount = getTeamIds('red').length;
+        football.players.set(id, bCount <= rCount ? 'blue' : 'red');
+      }
+      broadcastFootballState();
+      return;
+    }
+
+    if (msg.type === 'fb_leave') {
+      football.players.delete(id);
+      broadcastFootballState();
+      return;
+    }
+
+    if (msg.type === 'fb_start') {
+      if (!football.players.has(id)) {
+        const bCount = getTeamIds('blue').length;
+        const rCount = getTeamIds('red').length;
+        football.players.set(id, bCount <= rCount ? 'blue' : 'red');
+      }
+      football.mode = msg.mode === 'penalty' ? 'penalty' : 'match';
+      football.scoreBlue = 0;
+      football.scoreRed = 0;
+      football.phase = 'playing';
+      football.timeLeft = 120;
+      football.roundEndsAt = Date.now() + 120000;
+      if (football.mode === 'penalty') {
+        football.penalty.round = 1;
+        football.penalty.turn = 'blue';
+        football.penalty.shotsTakenBlue = 0;
+        football.penalty.shotsTakenRed = 0;
+        football.penalty.orderIdxBlue = 0;
+        football.penalty.orderIdxRed = 0;
+        pickPenaltyTurn();
+      } else {
+        resetFootballBall(0, 0);
+      }
+      broadcast({ type: 'fb_event', event: 'started', mode: football.mode, by: player.name });
+      broadcastFootballState();
+      startFootballLoop();
+      return;
+    }
+
+    if (msg.type === 'fb_stop') {
+      stopFootballLoop();
+      football.phase = 'idle';
+      football.scoreBlue = 0;
+      football.scoreRed = 0;
+      resetFootballBall(0, 0);
+      broadcastFootballState();
+      return;
+    }
+
+    if (msg.type === 'fb_reset_ball') {
+      if (football.phase === 'playing' || football.phase === 'goal_pause') {
+        if (football.mode === 'penalty') pickPenaltyTurn();
+        else resetFootballBall(0, 0);
+        broadcastFootballState();
+      }
+      return;
+    }
+
+    if (msg.type === 'fb_kick') {
+      if (football.phase !== 'playing') return;
+      const dist = Math.hypot(football.ball.x - player.x, football.ball.z - player.z);
+      if (dist > 3.2 || Math.abs(player.y) > 2.2) return;
+      const dx = clampCoord(msg.dirX, -2, 2, 0);
+      const dz = clampCoord(msg.dirZ, -2, 2, 1);
+      const len = Math.hypot(dx, dz) || 1;
+      const power = clampCoord(msg.power, 4, 24, 16);
+      football.ball.vx = (dx / len) * power;
+      football.ball.vz = (dz / len) * power;
+      football.ball.vy = Math.max(football.ball.vy, clampCoord(msg.lift, 0, 8, 2.8));
+      football.lastKickerId = id;
+      football.kickGraceUntil = Date.now() + 280;
+      broadcast({ type: 'fb_event', event: 'kick', by: player.name });
+      return;
+    }
+
+    // --- Campus Hide & Seek Events ---
+    if (msg.type === 'hs_join') {
+      hideSeek.participants.add(id);
+      broadcastHideSeekState();
+      return;
+    }
+
+    if (msg.type === 'hs_leave') {
+      hideSeek.participants.delete(id);
+      hideSeek.seekerIds.delete(id);
+      hideSeek.caughtIds.delete(id);
+      checkHideSeekAllCaught();
+      broadcastHideSeekState();
+      return;
+    }
+
+    if (msg.type === 'hs_start') {
+      hideSeek.participants.add(id);
+      const activeIds = Array.from(hideSeek.participants).filter((pid) => players.has(pid));
+      if (activeIds.length < 2) {
+        sendJson(ws, { type: 'hs_event', event: 'need_players', count: activeIds.length });
+        return;
+      }
+      clearHideSeekTimer();
+      hideSeek.seekerIds.clear();
+      hideSeek.caughtIds.clear();
+      hideSeek.winner = null;
+
+      // Shuffle and pick 1 seeker for 2-4 players, 2 seekers for 5+ players
+      const shuffled = [...activeIds].sort(() => Math.random() - 0.5);
+      const seekerCount = shuffled.length >= 5 ? 2 : 1;
+      for (let i = 0; i < seekerCount; i++) hideSeek.seekerIds.add(shuffled[i]);
+
+      hideSeek.phase = 'hiding';
+      hideSeek.phaseEndsAt = Date.now() + 25000;
+      broadcast({ type: 'hs_event', event: 'hiding', by: player.name });
+      broadcastHideSeekState();
+
+      hideSeek.timerId = setTimeout(() => {
+        if (hideSeek.phase !== 'hiding') return;
+        hideSeek.phase = 'seeking';
+        hideSeek.phaseEndsAt = Date.now() + 150000;
+        broadcast({ type: 'hs_event', event: 'seeking' });
+        broadcastHideSeekState();
+        hideSeek.timerId = setTimeout(() => {
+          if (hideSeek.phase === 'seeking') endHideSeekRound('hiders');
+        }, 150000);
+      }, 25000);
+      return;
+    }
+
+    if (msg.type === 'hs_stop') {
+      clearHideSeekTimer();
+      hideSeek.phase = 'idle';
+      hideSeek.seekerIds.clear();
+      hideSeek.caughtIds.clear();
+      hideSeek.winner = null;
+      hideSeek.phaseEndsAt = 0;
+      broadcastHideSeekState();
+      return;
+    }
+
+    if (msg.type === 'hs_catch') {
+      if (hideSeek.phase !== 'seeking') return;
+      if (!hideSeek.seekerIds.has(id)) return;
+      const targetId = String(msg.targetId || '');
+      const target = players.get(targetId);
+      if (!target || !hideSeek.participants.has(targetId)) return;
+      if (hideSeek.seekerIds.has(targetId) || hideSeek.caughtIds.has(targetId)) return;
+
+      const dXZ = Math.hypot(target.x - player.x, target.z - player.z);
+      const dY = Math.abs(target.y - player.y);
+      if (dXZ > 3.2 || dY > 1.8) return;
+
+      hideSeek.caughtIds.add(targetId);
+      broadcast({
+        type: 'hs_event',
+        event: 'caught',
+        seekerName: player.name,
+        hiderName: target.name,
+        targetId,
+      });
+      broadcastHideSeekState();
+      checkHideSeekAllCaught();
+      return;
     }
   });
 
   ws.on('close', () => {
     sockets.delete(id);
+    football.players.delete(id);
+    const wasInHs = hideSeek.participants.delete(id);
+    hideSeek.seekerIds.delete(id);
+    hideSeek.caughtIds.delete(id);
     if (players.delete(id)) {
       broadcast({ type: 'player_left', id });
+      if (football.phase !== 'idle') broadcastFootballState();
+      if (wasInHs && hideSeek.phase !== 'idle') {
+        checkHideSeekAllCaught();
+        broadcastHideSeekState();
+      }
     }
   });
 });
