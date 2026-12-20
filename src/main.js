@@ -101,9 +101,10 @@ const renderer = new THREE.WebGLRenderer({
   antialias: !isMobileDevice,
   powerPreference: 'high-performance',
   stencil: false,
+  alpha: false,
 });
 setTextureAnisotropy(
-  Math.min(isMobileDevice ? 4 : 8, renderer.capabilities.getMaxAnisotropy?.() || 4)
+  Math.min(isMobileDevice ? 2 : 4, renderer.capabilities.getMaxAnisotropy?.() || 4)
 );
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(activeGraphics.resolutionScale);
@@ -366,8 +367,8 @@ scene.add(
 
           float sunDot = max(dot(dir, normalize(sunDir)), 0.0);
           float halo = pow(sunDot, sunHaloPower);
-          float horizonBand = pow(sunDot, 2.2) * exp(-h * 5.2);
-          col += sunHaloColor * (halo * 0.68 + horizonBand * 0.28);
+          float horizonBand = sunDot * sunDot * max(0.0, 1.0 - h * 3.2);
+          col += sunHaloColor * (halo * 0.68 + horizonBand * 0.24);
 
           float horizonMask = smoothstep(-0.04, 0.06, dir.y);
           float disc = smoothstep(sunDiscSize, sunDiscSize + 0.0009, sunDot) * horizonMask;
@@ -377,11 +378,13 @@ scene.add(
             vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.15 + vec2(time * 0.0055, time * 0.0022);
             float n = fbm(cloudUv);
             float c = smoothstep(0.46, 0.82, n);
-            float cloudRim = smoothstep(0.46, 0.72, n) * (1.0 - smoothstep(0.68, 0.92, n));
-            float cloudFade = smoothstep(0.02, 0.22, dir.y);
-            vec3 cloudBase = mix(midColor * 0.82, cloudColor, 0.68);
-            vec3 tintedCloud = mix(cloudBase, sunHaloColor, clamp(halo * 0.52 + cloudRim * 0.36 + horizonBand * 0.35, 0.0, 0.85));
-            col = mix(col, tintedCloud, c * cloudOpacity * cloudFade);
+            if (c > 0.005) {
+              float cloudRim = smoothstep(0.46, 0.72, n) * (1.0 - smoothstep(0.68, 0.92, n));
+              float cloudFade = smoothstep(0.02, 0.22, dir.y);
+              vec3 cloudBase = mix(midColor * 0.82, cloudColor, 0.68);
+              vec3 tintedCloud = mix(cloudBase, sunHaloColor, clamp(halo * 0.52 + cloudRim * 0.34 + horizonBand * 0.3, 0.0, 0.85));
+              col = mix(col, tintedCloud, c * cloudOpacity * cloudFade);
+            }
           }
 
           if (starIntensity > 0.005 && dir.y > 0.04) {
@@ -1274,6 +1277,7 @@ function createHollowBuildingShell(rings, height, wallMat, roofMat, doorway) {
   const shape = buildShape(rings);
   const meshes = [];
 
+  const shellGroup = new THREE.Group();
   const floorGeo = new THREE.ShapeGeometry(shape);
   floorGeo.rotateX(-Math.PI / 2);
   const floor = new THREE.Mesh(
@@ -1282,7 +1286,7 @@ function createHollowBuildingShell(rings, height, wallMat, roofMat, doorway) {
   );
   floor.position.y = 0.04;
   floor.receiveShadow = true;
-  meshes.push(floor);
+  shellGroup.add(floor);
 
   const roofGeo = new THREE.ShapeGeometry(shape);
   roofGeo.rotateX(-Math.PI / 2);
@@ -1292,7 +1296,7 @@ function createHollowBuildingShell(rings, height, wallMat, roofMat, doorway) {
   roof.position.y = height;
   roof.castShadow = true;
   roof.receiveShadow = true;
-  meshes.push(roof);
+  shellGroup.add(roof);
 
   const worldRings = rings.map((ring) => ringToWorldXZ(ring));
   const wallThickness = 0.32;
@@ -1322,7 +1326,7 @@ function createHollowBuildingShell(rings, height, wallMat, roofMat, doorway) {
     wall.rotation.y = -Math.atan2(dz, dx);
     wall.castShadow = true;
     wall.receiveShadow = true;
-    meshes.push(wall);
+    shellGroup.add(wall);
   }
 
   for (let ringIndex = 0; ringIndex < worldRings.length; ringIndex++) {
@@ -1343,6 +1347,10 @@ function createHollowBuildingShell(rings, height, wallMat, roofMat, doorway) {
     }
   }
 
+  batchGroupMeshes(shellGroup);
+  for (const child of shellGroup.children) {
+    if (child.isMesh) meshes.push(child);
+  }
   return meshes;
 }
 
@@ -1385,8 +1393,12 @@ function hashString(str) {
   return Math.abs(h);
 }
 
+const sharedWaterTankMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+let allRoofsGroup = null;
+
 function addRoofDetails(outerXZ, height, trimMat, hasTanks) {
-  const roofGroup = new THREE.Group();
+  if (!allRoofsGroup) allRoofsGroup = new THREE.Group();
+  const roofGroup = allRoofsGroup;
   for (let i = 0; i < outerXZ.length - 1; i++) {
     const a = outerXZ[i], b = outerXZ[i + 1];
     const dx = b.x - a.x, dz = b.z - a.z;
@@ -1413,17 +1425,14 @@ function addRoofDetails(outerXZ, height, trimMat, hasTanks) {
     roofGroup.add(stairBox);
 
     if (hasTanks) {
-      const tankMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
       for (const offset of [-1.2, 1.2]) {
-        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.4, 10), tankMat);
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.4, 10), sharedWaterTankMat);
         tank.position.set(cx + offset, height + 3.3, cz);
         tank.castShadow = !isMobileDevice;
         roofGroup.add(tank);
       }
     }
   }
-  batchGroupMeshes(roofGroup, { forceNoCastShadow: isMobileDevice });
-  scene.add(roofGroup);
 }
 
 // --- Smooth Level Roads & Roundabout Detection ---
@@ -1639,6 +1648,7 @@ function buildRoadsFromFeatures(roadFeatures) {
   const footpathBaseY = footpathCurbY + 0.014;
   const footpathStep = 0.006;
 
+  const roadsGroup = new THREE.Group();
   const allItems = [...roadItems, ...footpathItems];
   for (const item of allItems) {
     const { cleanPts, loopClosed, isFootpath, isRoundaboutLoop, width, slot } = item;
@@ -1658,7 +1668,7 @@ function buildRoadsFromFeatures(roadFeatures) {
     if (curbGeo) {
       const curbMesh = new THREE.Mesh(curbGeo, isFootpath ? footpathCurbMat : roadCurbMat);
       curbMesh.receiveShadow = true;
-      scene.add(curbMesh);
+      roadsGroup.add(curbMesh);
     }
 
     const ribbonGeo = createPolylineRibbonGeometry(
@@ -1671,7 +1681,7 @@ function buildRoadsFromFeatures(roadFeatures) {
     if (ribbonGeo) {
       const ribbonMesh = new THREE.Mesh(ribbonGeo, isFootpath ? footpathMat : roadMat);
       ribbonMesh.receiveShadow = true;
-      scene.add(ribbonMesh);
+      roadsGroup.add(ribbonMesh);
     }
 
     let accumLampDist = 0;
@@ -1708,6 +1718,8 @@ function buildRoadsFromFeatures(roadFeatures) {
       roadSegments.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, width, isFootpath, isRoundaboutLoop });
     }
   }
+  batchGroupMeshes(roadsGroup, { forceNoCastShadow: true });
+  scene.add(roadsGroup);
 }
 
 // =========================================================================
@@ -2937,6 +2949,8 @@ function teleportTo(point) {
     player.position.z
   );
   controls.update();
+  updateInteriorVisibility();
+  updateLightPool(true);
   multiplayer.syncNow();
 }
 
@@ -2947,6 +2961,8 @@ async function loadCampus() {
 
   const roadFeatures = [];
   const rawBuildings = [];
+  const landscapeGroup = new THREE.Group();
+  allRoofsGroup = new THREE.Group();
 
   for (const feature of data.features) {
     const props = feature.properties || {};
@@ -2961,7 +2977,7 @@ async function loadCampus() {
         const mesh = new THREE.Mesh(geo, waterMat);
         mesh.position.y = 0.015;
         mesh.receiveShadow = true;
-        scene.add(mesh);
+        landscapeGroup.add(mesh);
       }
       continue;
     }
@@ -2980,7 +2996,7 @@ async function loadCampus() {
         const mesh = new THREE.Mesh(geo, isSportsTurf ? sportsTurfMat : turfMat);
         mesh.position.y = 0.032;
         mesh.receiveShadow = true;
-        scene.add(mesh);
+        landscapeGroup.add(mesh);
         if (isSportsTurf) {
           addSportsTurfMarkings(fp);
           addSportsTurfPerimeter(fp);
@@ -3274,21 +3290,16 @@ async function loadCampus() {
     }
   }
 
-  populateEnvironment();
-  graphicsController.applyCurrent();
-  applyTimeOfDay(timeIndex, true);
+  batchGroupMeshes(landscapeGroup, { forceNoCastShadow: true });
+  scene.add(landscapeGroup);
+  batchGroupMeshes(allRoofsGroup, { forceNoCastShadow: isMobileDevice });
+  scene.add(allRoofsGroup);
 
-  // Pre-compile scene & interior shaders once up front so approaching buildings never stutters
-  if (polytechnicInteriorSystem) {
-    polytechnicInteriorSystem.interiorGroup.visible = true;
-    for (const slab of polytechnicInteriorSystem.slabMeshes) slab.visible = true;
-  }
-  try {
-    renderer.compile(scene, camera);
-  } catch {
-    // Ignore on restricted WebGL contexts
-  }
-  renderer.shadowMap.needsUpdate = true;
+  populateEnvironment();
+  applyTimeOfDay(timeIndex, true);
+  buildDynamicPointLightPool();
+  graphicsController.applyCurrent();
+  updateLightPool(true);
 
   if (teleportPoints.gate1) {
     teleportTo(teleportPoints.gate1);
@@ -3296,6 +3307,16 @@ async function loadCampus() {
     player.position.set(bestSpawn.x, 0, bestSpawn.z);
     snapFollowCamera();
   }
+  updateInteriorVisibility();
+  updateLightPool(true);
+
+  // Pre-compile active shaders once against the fixed PointLight pool so movement stays stutter-free
+  try {
+    renderer.compile(scene, camera);
+  } catch {
+    // Ignore on restricted WebGL contexts
+  }
+  renderer.shadowMap.needsUpdate = true;
 
   // Persist freshly drawn procedural textures once after a short settle delay so entry stays buttery smooth
   setTimeout(() => {
@@ -3554,7 +3575,10 @@ function updateTimeTransition(dt) {
   syncSceneFromTimeState();
   if (rawT >= 1) {
     timeTransition = null;
+    updateLightPool(true);
     if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
+  } else if (shadowTickCounter % 5 === 0) {
+    updateLightPool(true);
   }
 }
 
@@ -3567,6 +3591,7 @@ function applyTimeOfDay(idx, immediate = false) {
     timeTransition = null;
     setTimeStateFromPreset(currentTimeState, preset);
     syncSceneFromTimeState();
+    updateLightPool(true);
     return;
   }
 
@@ -4245,15 +4270,125 @@ let fpsWarmupTime = 0;
 let adaptiveTierApplied = false;
 let shadowTickCounter = 0;
 
+// --- Dynamic Proximity PointLight Pool ---
+// Keeps PBR fragment shaders capped at 6 (PC) / 4 (mobile) active lights instead of 19-23!
+const MAX_POOL_LIGHTS = 10;
+const pointLightPool = [];
+const virtualLights = [];
+let activePoolSize = isMobileDevice ? 4 : 6;
+let lightPoolTimer = 0;
+let lastLightPoolX = Infinity;
+let lastLightPoolZ = Infinity;
+
+function buildDynamicPointLightPool() {
+  if (pointLightPool.length > 0) return;
+  scene.updateMatrixWorld(true);
+  const found = [];
+  scene.traverse((obj) => {
+    if (obj.isPointLight) found.push(obj);
+  });
+  for (const light of found) {
+    const worldPos = new THREE.Vector3();
+    light.getWorldPosition(worldPos);
+    const ancestors = [];
+    let p = light.parent;
+    while (p && p !== scene) {
+      ancestors.push(p);
+      p = p.parent;
+    }
+    virtualLights.push({ src: light, worldPos, ancestors, score: 0 });
+    light.parent?.remove(light);
+  }
+  for (let i = 0; i < MAX_POOL_LIGHTS; i++) {
+    const pl = new THREE.PointLight(0xffffff, 0, 35, 1.5);
+    pl.visible = i < activePoolSize;
+    scene.add(pl);
+    pointLightPool.push(pl);
+  }
+}
+
+function updateLightPool(force = false) {
+  if (pointLightPool.length === 0 || virtualLights.length === 0) return;
+  const focusPos = freeCamMode ? camera.position : player.position;
+  if (
+    !force &&
+    lightPoolTimer < 0.28 &&
+    Math.hypot(focusPos.x - lastLightPoolX, focusPos.z - lastLightPoolZ) < 3.5
+  ) {
+    return;
+  }
+  lightPoolTimer = 0;
+  lastLightPoolX = focusPos.x;
+  lastLightPoolZ = focusPos.z;
+
+  const candidates = [];
+  for (let i = 0; i < virtualLights.length; i++) {
+    const v = virtualLights[i];
+    const intensity = Number.isFinite(v.src.intensity) ? v.src.intensity : 0;
+    if (intensity <= 0.02) continue;
+    let visible = true;
+    for (let j = 0; j < v.ancestors.length; j++) {
+      if (!v.ancestors[j].visible) {
+        visible = false;
+        break;
+      }
+    }
+    if (!visible) continue;
+    const dx = v.worldPos.x - focusPos.x;
+    const dy = v.worldPos.y - (focusPos.y + 1.5);
+    const dz = v.worldPos.z - focusPos.z;
+    const distSq = dx * dx + dy * dy + dz * dz;
+    const range = v.src.distance > 0 ? v.src.distance : 35;
+    v.score = (intensity * range) / (25 + distSq);
+    candidates.push(v);
+  }
+  candidates.sort((a, b) => b.score - a.score);
+
+  for (let i = 0; i < activePoolSize; i++) {
+    const slot = pointLightPool[i];
+    const picked = candidates[i];
+    if (picked) {
+      slot.position.copy(picked.worldPos);
+      slot.color.copy(picked.src.color);
+      slot.intensity = picked.src.intensity;
+      slot.distance = picked.src.distance;
+      slot.decay = picked.src.decay;
+    } else {
+      slot.intensity = 0;
+    }
+  }
+}
+
+function updateInteriorVisibility() {
+  if (!polytechnicInteriorSystem) return;
+  const baseRadius = isMobileDevice ? 72 : 115;
+  const showRadius = baseRadius * activeGraphics.viewDistance;
+  const hideRadius = showRadius + 18;
+  const polyDistPlayer = Math.hypot(player.position.x - 44, player.position.z + 55);
+  const polyDistCam = Math.hypot(camera.position.x - 44, camera.position.z + 55);
+  const minDist = Math.min(polyDistPlayer, polyDistCam);
+  const wasVisible = polytechnicInteriorSystem.interiorGroup.visible;
+  const showInterior = wasVisible ? minDist < hideRadius : minDist < showRadius;
+  if (wasVisible !== showInterior) {
+    polytechnicInteriorSystem.interiorGroup.visible = showInterior;
+    for (const slab of polytechnicInteriorSystem.slabMeshes) {
+      slab.visible = showInterior;
+    }
+    updateLightPool(true);
+  }
+}
+
 function applyPointLightTier(mode) {
-  const lampLimit =
-    mode === 'minimal' ? 2 : mode === 'full' ? campusLampLights.length : isMobileDevice ? 4 : 6;
-  campusLampLights.forEach((light, i) => {
-    light.visible = i < lampLimit;
-  });
-  sportsFieldLights.forEach((light, i) => {
-    light.visible = mode === 'minimal' ? i === 0 : true;
-  });
+  activePoolSize =
+    mode === 'minimal'
+      ? 2
+      : mode === 'full'
+        ? isMobileDevice ? 8 : MAX_POOL_LIGHTS
+        : isMobileDevice ? 4 : 6;
+  for (let i = 0; i < pointLightPool.length; i++) {
+    pointLightPool[i].visible = i < activePoolSize;
+  }
+  updateLightPool(true);
 }
 
 function applyGraphicsConfig(cfg) {
@@ -4279,6 +4414,7 @@ function applyGraphicsConfig(cfg) {
   skyUniforms.uCloudSteps.value = cfg.cloudDetail;
   applyPointLightTier(cfg.pointLightsMode);
   syncSceneFromTimeState();
+  updateLightPool(true);
 }
 
 const graphicsController = createGraphicsSettingsController({
@@ -4357,22 +4493,9 @@ function animate() {
   updatePlayer(dt);
   multiplayer.update(dt);
   updateCameraForStructure();
-  if (polytechnicInteriorSystem) {
-    const baseRadius = isMobileDevice ? 72 : 115;
-    const showRadius = baseRadius * activeGraphics.viewDistance;
-    const hideRadius = showRadius + 18;
-    const polyDistPlayer = Math.hypot(player.position.x - 44, player.position.z + 55);
-    const polyDistCam = Math.hypot(camera.position.x - 44, camera.position.z + 55);
-    const minDist = Math.min(polyDistPlayer, polyDistCam);
-    const wasVisible = polytechnicInteriorSystem.interiorGroup.visible;
-    const showInterior = wasVisible ? minDist < hideRadius : minDist < showRadius;
-    if (wasVisible !== showInterior) {
-      polytechnicInteriorSystem.interiorGroup.visible = showInterior;
-      for (const slab of polytechnicInteriorSystem.slabMeshes) {
-        slab.visible = showInterior;
-      }
-    }
-  }
+  updateInteriorVisibility();
+  lightPoolTimer += dt;
+  updateLightPool(false);
   controls.update();
   renderer.render(scene, camera);
 }

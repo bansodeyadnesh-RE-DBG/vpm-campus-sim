@@ -1367,9 +1367,13 @@ export function createPolytechnicInteriorSystem({
     return null;
   }
 
+  const indoorBaseColor = new THREE.Color(0xfdfbf5);
+  const indoorTintScratch = new THREE.Color();
+
   function updateLighting(nightFactor, lampColor) {
     const nf = Math.max(0, Math.min(1, nightFactor));
-    const indoorTint = new THREE.Color(0xfdfbf5).lerp(lampColor, nf * 0.22);
+    indoorTintScratch.copy(indoorBaseColor).lerp(lampColor, nf * 0.22);
+    const indoorTint = indoorTintScratch;
 
     for (const mat of ceilingPanelMats) {
       mat.emissive.copy(indoorTint);

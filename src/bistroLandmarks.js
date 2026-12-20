@@ -733,6 +733,10 @@ function createCampusCafe({ createAvatar, lowPower = false }) {
   group.add(barista);
 
   batchGroupMeshes(group, { forceNoCastShadow: lowPower });
+  const haloMeshes = [];
+  group.traverse((obj) => {
+    if (obj.isMesh && obj.material === mats.lanternHaloMat) haloMeshes.push(obj);
+  });
 
   group.updateMatrixWorld(true);
   const seats = transformLocalSeats(group, localSeats);
@@ -749,6 +753,7 @@ function createCampusCafe({ createAvatar, lowPower = false }) {
     floorRing,
     signMat,
     mats,
+    haloMeshes,
     nightLights,
     barista,
     baristaInteractPos: counterFrontWorld,
@@ -1063,6 +1068,10 @@ function createCampusCanteen({ lowPower = false } = {}) {
   }
 
   batchGroupMeshes(group, { forceNoCastShadow: lowPower });
+  const haloMeshes = [];
+  group.traverse((obj) => {
+    if (obj.isMesh && obj.material === mats.lanternHaloMat) haloMeshes.push(obj);
+  });
 
   group.updateMatrixWorld(true);
   const seats = transformLocalSeats(group, localSeats);
@@ -1077,6 +1086,7 @@ function createCampusCanteen({ lowPower = false } = {}) {
     floorRing,
     signMat,
     mats,
+    haloMeshes,
     nightLights,
     teleportPoint: {
       x: spawnWorld.x,
@@ -1101,7 +1111,12 @@ export function createCanteenAndCafe({ createAvatar, lowPower = false }) {
       part.mats.warmBulbMat.emissive.copy(lampColor);
       part.mats.warmBulbMat.emissiveIntensity = 0.15 + glow * 2.1;
       part.mats.lanternHaloMat.uniforms.uColor.value.copy(lampColor);
-      part.mats.lanternHaloMat.uniforms.uOpacity.value = glow * 0.85;
+      const haloOpacity = glow * 0.85;
+      part.mats.lanternHaloMat.uniforms.uOpacity.value = haloOpacity;
+      const showHalo = haloOpacity > 0.015;
+      if (part.haloMeshes) {
+        for (const h of part.haloMeshes) h.visible = showHalo;
+      }
       part.signMat.emissive.copy(lampColor);
       part.signMat.emissiveIntensity = 0.18 + glow * 0.85;
       for (const { light, maxIntensity } of part.nightLights) {
