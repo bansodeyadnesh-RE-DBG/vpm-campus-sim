@@ -289,12 +289,16 @@ export function createMiniGamesManager({
       const totalHiders = Math.max(0, hsState.participants.length - hsState.seekerIds.length);
       const leftHiders = Math.max(0, totalHiders - hsState.caughtIds.length);
 
+      const slowNote = !isSeeker && !isCaught && hsState.phase === 'seeking'
+        ? `<span class="mg-pill amber">STEALTH SPEED</span>`
+        : '';
       hudEl.classList.add('visible');
       hudEl.innerHTML =
         `<span>🕵️ <strong>HIDE & SEEK</strong></span>` +
         `<span class="mg-pill">${hsState.phase === 'hiding' ? 'HIDE' : hsState.phase === 'seeking' ? 'SEEK' : 'END'} ${formatClock(remain)}</span>` +
         `<span class="mg-pill">${leftHiders}/${totalHiders} Left</span>` +
-        `<span class="mg-pill ${isSeeker ? 'red' : isCaught ? 'amber' : 'green'}">${role}</span>`;
+        `<span class="mg-pill ${isSeeker ? 'red' : isCaught ? 'amber' : 'green'}">${role}</span>` +
+        slowNote;
 
       if (blindfoldEl) {
         const showBlind = hsState.phase === 'hiding' && isSeeker;
@@ -335,6 +339,15 @@ export function createMiniGamesManager({
   function isMovementLocked() {
     const selfId = getSelfId();
     return hsState.phase === 'hiding' && hsState.seekerIds.includes(selfId);
+  }
+
+  function getSpeedLimits() {
+    const selfId = getSelfId();
+    if (hsState.phase !== 'seeking') return null;
+    if (!selfId || !hsState.participants.includes(selfId)) return null;
+    if (hsState.seekerIds.includes(selfId) || hsState.caughtIds.includes(selfId)) return null;
+    // Uncaught Hiders move slowly during seeking so spotting them leads to a clean catch
+    return { walk: 3.8, sprint: 5.2 };
   }
 
   function isTeleportBlocked() {
@@ -601,6 +614,7 @@ export function createMiniGamesManager({
     update,
     tryAction,
     isMovementLocked,
+    getSpeedLimits,
     isTeleportBlocked,
     areNametagsHidden,
     openModal,

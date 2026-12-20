@@ -4280,22 +4280,6 @@ function handleCoffeeAction() {
 
 mobileControls = createMobileControls({
   domElement: renderer.domElement,
-  teleportLocations: [
-    { key: 'gate1', label: '1 · Gate 1' },
-    { key: 'gate2', label: '2 · Gate 2' },
-    { key: 'fountain', label: '3 · Fountain' },
-    { key: 'turf', label: '4 · Sports Turf' },
-    { key: 'polytechnicGround', label: '5 · Polytechnic Ground' },
-    { key: 'polytechnicFirstFloor', label: '6 · Polytechnic 1st Floor' },
-    { key: 'polytechnicBalcony1', label: '1st Floor Balcony' },
-    { key: 'polytechnicSecondFloor', label: '0 · Polytechnic 2nd Floor' },
-    { key: 'polytechnicBalcony2', label: '2nd Floor Balcony' },
-    { key: 'computerLab', label: '7 · Computer Lab' },
-    { key: 'canteen', label: '8 · Canteen' },
-    { key: 'cafe', label: '9 · Cafe' },
-    { key: 'stationery', label: 'Stationery Shop' },
-  ],
-  onTeleport: (key) => teleportTo(teleportPoints[key]),
   onJump: triggerJump,
   onSitToggle: () => {
     if (!freeCamMode) toggleComputerLabSeat();
@@ -4400,16 +4384,6 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') toggleFreeCam();
   if (e.code === 'KeyT') cycleTimeOfDay();
   if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean-hud');
-  if (e.code === 'Digit1') teleportTo(teleportPoints.gate1);
-  if (e.code === 'Digit2') teleportTo(teleportPoints.gate2);
-  if (e.code === 'Digit3') teleportTo(teleportPoints.fountain);
-  if (e.code === 'Digit4') teleportTo(teleportPoints.turf);
-  if (e.code === 'Digit5') teleportTo(teleportPoints.polytechnicGround);
-  if (e.code === 'Digit6') teleportTo(teleportPoints.polytechnicFirstFloor);
-  if (e.code === 'Digit7') teleportTo(teleportPoints.computerLab);
-  if (e.code === 'Digit8') teleportTo(teleportPoints.canteen);
-  if (e.code === 'Digit9') teleportTo(teleportPoints.cafe);
-  if (e.code === 'Digit0') teleportTo(teleportPoints.polytechnicSecondFloor);
   if (e.code === 'Space' && !freeCamMode) triggerJump();
 });
 
@@ -4541,11 +4515,14 @@ function updatePlayer(dt) {
 
   const prevX = player.position.x;
   const prevZ = player.position.z;
+  const speedLimit = miniGames?.getSpeedLimits?.();
   const isSprinting = keys.ShiftLeft || keys.ShiftRight || joy.isSprinting;
+  const walkMax = speedLimit ? speedLimit.walk : 9;
+  const sprintMax = speedLimit ? speedLimit.sprint : 18;
   const moveStrength = Math.min(1, moveDir.length());
-  const speed = (isSprinting ? 18 : 9) * (moveStrength > 0 ? Math.max(0.35, moveStrength) : 1);
+  const speed = (isSprinting ? sprintMax : walkMax) * (moveStrength > 0 ? Math.max(0.35, moveStrength) : 1);
   isLocalMoving = moveDir.lengthSq() > 0.001;
-  isLocalSprinting = isLocalMoving && isSprinting;
+  isLocalSprinting = isLocalMoving && isSprinting && !speedLimit;
 
   if (moveDir.lengthSq() > 0) {
     moveDir.normalize();
@@ -4557,7 +4534,8 @@ function updatePlayer(dt) {
     if (diff < -Math.PI) diff += Math.PI * 2;
     player.rotation.y += diff * Math.min(1, dt * 12);
 
-    walkCycle += dt * (isSprinting ? 14 : 9);
+    const animRate = speedLimit ? (isSprinting ? 7.5 : 5.5) : (isSprinting ? 14 : 9);
+    walkCycle += dt * animRate;
     const swing = Math.sin(walkCycle) * (isSprinting ? 0.75 : 0.45);
     player.userData.leftLeg.rotation.x = swing;
     player.userData.rightLeg.rotation.x = -swing;

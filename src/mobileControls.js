@@ -1,7 +1,5 @@
 export function createMobileControls({
   domElement,
-  teleportLocations,
-  onTeleport,
   onJump,
   onSitToggle,
   onCoffee,
@@ -22,8 +20,6 @@ export function createMobileControls({
   const shopBtnEl = document.getElementById('mobileShopBtn');
   const timeBtnEl = document.getElementById('mobileTimeBtn');
   const camBtnEl = document.getElementById('mobileCamBtn');
-  const placesBtnEl = document.getElementById('mobilePlacesBtn');
-  const drawerEl = document.getElementById('mobileTeleportDrawer');
   const chatBtnEl = document.getElementById('mobileChatBtn');
   const chatCornerBtnEl = document.getElementById('chatCornerBtn');
   const chatCloseBtnEl = document.getElementById('mpChatCloseBtn');
@@ -197,31 +193,9 @@ export function createMobileControls({
     camBtnEl.classList.toggle('active', Boolean(isFree));
   });
 
-  placesBtnEl.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const isOpen = drawerEl.classList.toggle('open');
-    placesBtnEl.classList.toggle('active', isOpen);
-  });
-
-  for (const loc of teleportLocations) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'mobile-tp-btn';
-    btn.textContent = loc.label;
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      drawerEl.classList.remove('open');
-      placesBtnEl.classList.remove('active');
-      onTeleport(loc.key);
-    });
-    drawerEl.appendChild(btn);
-  }
-
   function setChatOpen(open) {
     chatPanelEl?.classList.toggle('chat-open', Boolean(open));
     chatBtnEl?.classList.toggle('active', Boolean(open));
-    drawerEl.classList.remove('open');
-    placesBtnEl.classList.remove('active');
   }
 
   chatBtnEl.addEventListener('click', (e) => {
@@ -270,8 +244,6 @@ export function createMobileControls({
   hideHudBtnEl?.addEventListener('click', (e) => {
     e.stopPropagation();
     document.body.classList.add('clean-hud');
-    drawerEl.classList.remove('open');
-    placesBtnEl.classList.remove('active');
   });
 
   restoreHudBtnEl?.addEventListener('click', (e) => {
@@ -281,17 +253,7 @@ export function createMobileControls({
 
   settingsBtnEl?.addEventListener('click', (e) => {
     e.stopPropagation();
-    drawerEl.classList.remove('open');
-    placesBtnEl.classList.remove('active');
     onOpenSettings?.();
-  });
-
-  // Close teleport drawer if tapping elsewhere on canvas
-  domElement.addEventListener('pointerdown', () => {
-    if (drawerEl.classList.contains('open')) {
-      drawerEl.classList.remove('open');
-      placesBtnEl.classList.remove('active');
-    }
   });
 
   return {

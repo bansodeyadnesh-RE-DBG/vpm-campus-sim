@@ -772,7 +772,6 @@
       body.clean-hud #mpPanel,
       body.clean-hud #controls,
       body.clean-hud #mobileQuickBar,
-      body.clean-hud #mobileTeleportDrawer,
       body.clean-hud #inventoryBar {
         display: none !important;
       }
@@ -930,37 +929,6 @@
       .mobile-pill-btn.active {
         background: #2563eb;
         border-color: #93c5fd;
-      }
-      #mobileTeleportDrawer {
-        display: none;
-        position: fixed;
-        top: calc(max(8px, env(safe-area-inset-top)) + 114px);
-        right: max(8px, env(safe-area-inset-right));
-        pointer-events: auto;
-        flex-direction: column;
-        gap: 5px;
-        width: 180px;
-        max-height: 55vh;
-        overflow-y: auto;
-        padding: 8px;
-        border-radius: 10px;
-        background: rgba(15, 23, 42, 0.96);
-        border: 1px solid rgba(148, 163, 184, 0.35);
-        z-index: 19;
-      }
-      #mobileTeleportDrawer.open {
-        display: flex;
-      }
-      .mobile-tp-btn {
-        background: rgba(51, 65, 85, 0.72);
-        color: #f8fafc;
-        border: 0;
-        border-radius: 6px;
-        padding: 7px 10px;
-        font: inherit;
-        font-size: 12px;
-        text-align: left;
-        cursor: pointer;
       }
       #mobileActionPad {
         position: fixed;
@@ -1348,16 +1316,6 @@
       <kbd>Scroll</kbd> Zoom  · 
       <kbd>Shift</kbd> Sprint  · 
       <kbd>Space</kbd> Jump  · 
-      <kbd>1</kbd> Gate 1  · 
-      <kbd>2</kbd> Gate 2  · 
-      <kbd>3</kbd> Fountain  · 
-      <kbd>4</kbd> Sports Turf  · 
-      <kbd>5</kbd> Polytechnic Ground Floor  · 
-      <kbd>6</kbd> Polytechnic First Floor  · 
-      <kbd>0</kbd> Polytechnic 2nd Floor  · 
-      <kbd>7</kbd> Computer Lab  · 
-      <kbd>8</kbd> Canteen  · 
-      <kbd>9</kbd> Cafe  · 
       <kbd>F</kbd> Sit/Stand  · 
       <kbd>E</kbd> Coffee/Shop/Kick/Catch  · 
       <kbd>G</kbd> Throw  · 
@@ -1385,8 +1343,6 @@
       </div>
       <div id="mobileQuickBar">
         <button id="mobileGamesBtn" class="mobile-pill-btn" type="button">🎮 Games</button>
-        <button id="mobilePlacesBtn" class="mobile-pill-btn" type="button">Places</button>
-        <div id="mobileTeleportDrawer" aria-label="Campus locations"></div>
         <button id="mobileTimeBtn" class="mobile-pill-btn" type="button">Time</button>
         <button id="mobileCamBtn" class="mobile-pill-btn" type="button">Free Cam</button>
         <button id="mobileChatBtn" class="mobile-pill-btn" type="button">Chat</button>
@@ -1522,7 +1478,7 @@
         </div>
         <div class="mg-section">
           <h3>🕵️ Hide &amp; Seek (Polytechnic + Campus)</h3>
-          <p>Needs <strong>2+ players</strong>. Seekers wait at Gate 1 for 25 s while Hiders run across all 3 Polytechnic floors, balconies, Cafe &amp; Canteen. Nametags auto-hide! Tag with <strong>E / Catch</strong>.</p>
+          <p>Needs <strong>2+ players</strong>. Seekers wait at Gate 1 for 25 s while Hiders run across all 3 Polytechnic floors, balconies, Cafe &amp; Canteen. Nametags auto-hide, Hiders move slowly once seeking starts, and Seekers tag with <strong>E / Catch</strong>.</p>
           <div id="mgHsStatus" class="mg-status">Joined: 0 (Need 2+ players)</div>
           <div class="mg-btn-row">
             <button id="mgHsJoinBtn" class="mg-btn blue" type="button">Join Lobby</button>
