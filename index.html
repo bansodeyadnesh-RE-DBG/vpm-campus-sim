@@ -32,15 +32,15 @@
       }
       #hud {
         position: fixed;
-        top: 12px;
+        bottom: 58px;
         left: 12px;
         background: rgba(15, 23, 42, 0.9);
         color: #f8fafc;
-        padding: 10px 14px;
+        padding: 8px 12px;
         border-radius: 10px;
-        font-size: 13px;
-        line-height: 1.5;
-        max-width: 340px;
+        font-size: 12px;
+        line-height: 1.45;
+        max-width: 310px;
         pointer-events: none;
         border: 1px solid rgba(148, 163, 184, 0.22);
       }
@@ -58,13 +58,15 @@
       }
       #controls {
         position: fixed;
-        bottom: 14px;
-        left: 14px;
+        bottom: 12px;
+        left: 12px;
+        max-width: calc(50vw - 180px);
         background: rgba(15, 23, 42, 0.88);
         color: #e2e8f0;
-        padding: 8px 14px;
-        border-radius: 10px;
-        font-size: 12px;
+        padding: 6px 10px;
+        border-radius: 9px;
+        font-size: 11px;
+        line-height: 1.4;
         pointer-events: none;
         border: 1px solid rgba(148, 163, 184, 0.2);
       }
@@ -431,34 +433,88 @@
         color: #86efac;
         font-weight: 600;
       }
+      #chatCornerBtn {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 23;
+        pointer-events: auto;
+        touch-action: manipulation;
+        background: rgba(11, 18, 34, 0.88);
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-top: 0;
+        border-left: 0;
+        border-radius: 0 0 11px 0;
+        padding: 7px 13px;
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      #chatCornerBtn:hover { background: rgba(30, 41, 59, 0.96); }
       #mpChat {
         position: fixed;
-        bottom: 14px;
-        right: 14px;
-        width: 320px;
-        background: rgba(15, 23, 42, 0.9);
+        top: 0;
+        left: 0;
+        width: min(320px, 68vw);
+        background: rgba(11, 18, 34, 0.92);
         color: #f8fafc;
-        border-radius: 10px;
-        padding: 8px 10px;
+        border-radius: 0 0 12px 0;
+        padding: 8px 10px 9px;
+        font-size: 13px;
+        border: 1px solid rgba(148, 163, 184, 0.32);
+        border-top: 0;
+        border-left: 0;
+        z-index: 24;
+        display: none;
+      }
+      #mpChat.chat-open {
+        display: block;
+      }
+      .mp-chat-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 6px;
+        padding-bottom: 4px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.22);
         font-size: 12px;
-        border: 1px solid rgba(148, 163, 184, 0.24);
-        z-index: 10;
+        font-weight: 700;
+        color: #e2e8f0;
+      }
+      #mpChatCloseBtn {
+        background: rgba(51, 65, 85, 0.85);
+        color: #f8fafc;
+        border: 0;
+        border-radius: 5px;
+        padding: 1px 7px;
+        font: inherit;
+        font-size: 14px;
+        line-height: 1.2;
+        cursor: pointer;
       }
       #mpChatMessages {
-        max-height: 130px;
+        max-height: 145px;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 5px;
         margin-bottom: 7px;
-        line-height: 1.35;
+        line-height: 1.4;
+        color: #f8fafc;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
       }
       .mp-chat-line {
         word-break: break-word;
+        font-size: 13px;
+        color: #f1f5f9;
       }
       .mp-chat-line.system {
-        color: #94a3b8;
+        color: #cbd5e1;
         font-style: italic;
+        font-size: 12px;
       }
       .mp-chat-author {
         font-weight: 700;
@@ -580,12 +636,114 @@
         color: #ffffff;
         box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.45);
       }
+      #inventoryBar {
+        position: fixed;
+        bottom: max(14px, env(safe-area-inset-bottom));
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 16;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 8px;
+        border-radius: 13px;
+        background: rgba(11, 18, 34, 0.88);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        pointer-events: auto;
+      }
+      .inv-slot {
+        position: relative;
+        width: 48px;
+        height: 48px;
+        border-radius: 10px;
+        border: 1.5px solid rgba(148, 163, 184, 0.28);
+        background: rgba(30, 41, 59, 0.78);
+        color: #f8fafc;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        font-size: 22px;
+        padding: 0;
+        touch-action: manipulation;
+        transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+      }
+      .inv-slot:hover {
+        background: rgba(51, 65, 85, 0.9);
+      }
+      .inv-slot.empty .inv-icon {
+        opacity: 0.28;
+        filter: grayscale(0.7);
+      }
+      .inv-slot.filled .inv-icon {
+        opacity: 1;
+        filter: none;
+      }
+      .inv-slot.equipped {
+        border-color: #fbbf24;
+        background: rgba(120, 53, 15, 0.55);
+        box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.5);
+        transform: translateY(-2px);
+      }
+      .inv-count {
+        position: absolute;
+        bottom: 2px;
+        right: 4px;
+        font-size: 10px;
+        font-weight: 800;
+        color: #fef3c7;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+        line-height: 1;
+      }
+      .inv-slot-tag {
+        position: absolute;
+        top: 2px;
+        left: 4px;
+        font-size: 8.5px;
+        font-weight: 700;
+        color: #94a3b8;
+        line-height: 1;
+      }
+      #invThrowBtn {
+        height: 48px;
+        padding: 0 12px;
+        border-radius: 10px;
+        border: 1.5px solid rgba(148, 163, 184, 0.28);
+        background: rgba(51, 65, 85, 0.65);
+        color: #94a3b8;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: not-allowed;
+        touch-action: manipulation;
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        line-height: 1.1;
+      }
+      #invThrowBtn.active {
+        background: rgba(185, 28, 28, 0.88);
+        border-color: #fca5a5;
+        color: #ffffff;
+        cursor: pointer;
+      }
+      #invThrowBtn small {
+        font-size: 9px;
+        opacity: 0.8;
+      }
       body.clean-hud #hud,
       body.clean-hud #badge,
       body.clean-hud #mpPanel,
       body.clean-hud #controls,
       body.clean-hud #mobileQuickBar,
-      body.clean-hud #mobileTeleportDrawer {
+      body.clean-hud #mobileTeleportDrawer,
+      body.clean-hud #inventoryBar {
+        display: none !important;
+      }
+      body.modal-open #inventoryBar,
+      body.modal-open #chatCornerBtn,
+      body.modal-open #mpChat {
         display: none !important;
       }
       #mobileHudRestoreBtn {
@@ -642,30 +800,41 @@
         body.modal-open #mobileControls { display: none; }
 
         #badge {
-          top: max(8px, env(safe-area-inset-top));
-          left: max(8px, env(safe-area-inset-left));
-          right: auto;
-          max-width: 52vw;
-          font-size: 11px;
-          padding: 6px 10px;
-          text-align: left;
+          top: calc(max(8px, env(safe-area-inset-top)) + 36px);
+          right: max(8px, env(safe-area-inset-right));
+          left: auto;
+          max-width: 48vw;
+          font-size: 10.5px;
+          padding: 5px 9px;
+          text-align: right;
         }
         #mpPanel {
           top: max(8px, env(safe-area-inset-top));
           right: max(8px, env(safe-area-inset-right));
-          width: 158px;
+          width: 152px;
           font-size: 11px;
-          padding: 6px 10px;
+          padding: 5px 9px;
         }
         #mpChat {
-          display: none;
-          bottom: calc(max(12px, env(safe-area-inset-bottom)) + 160px);
-          right: max(10px, env(safe-area-inset-right));
-          width: min(300px, calc(100vw - 20px));
-          z-index: 18;
+          top: 0;
+          left: 0;
+          width: min(295px, 66vw);
+          z-index: 24;
         }
-        #mpChat.mobile-open {
-          display: block;
+        #inventoryBar {
+          bottom: max(12px, env(safe-area-inset-bottom));
+          gap: 5px;
+          padding: 5px 6px;
+        }
+        .inv-slot {
+          width: 42px;
+          height: 42px;
+          font-size: 19px;
+        }
+        #invThrowBtn {
+          height: 42px;
+          padding: 0 9px;
+          font-size: 11px;
         }
         #seatHint {
           bottom: calc(max(16px, env(safe-area-inset-bottom)) + 150px);
@@ -924,7 +1093,8 @@
       #coffeeToast.visible { opacity: 1; }
     </style>
   </head>
-  <body>
+  <body class="clean-hud">
+    <button id="chatCornerBtn" type="button" aria-label="Open campus chat">💬 Chat</button>
     <div id="hud">Click any building to inspect its OSM ID & copy its config snippet.</div>
     <div id="badge">
       Jnanadweepa Campus · <span id="timeLabel">Morning</span> · <span id="posLabel">(0, 0)</span>
@@ -940,11 +1110,41 @@
       <ul id="mpPlayerList"></ul>
     </div>
     <div id="mpChat" aria-label="Campus chat">
+      <div class="mp-chat-header">
+        <span>Campus Chat</span>
+        <button id="mpChatCloseBtn" type="button" aria-label="Close chat">×</button>
+      </div>
       <div id="mpChatMessages" aria-live="polite"></div>
       <form id="mpChatForm">
         <input id="mpChatInput" type="text" maxlength="240" placeholder="Press Enter to chat..." autocomplete="off" />
         <button id="mpChatSendBtn" type="submit">Send</button>
       </form>
+    </div>
+    <div id="inventoryBar" aria-label="Inventory slots">
+      <button class="inv-slot empty" type="button" data-inv-slot="0" aria-label="Slot 1">
+        <span class="inv-slot-tag">1</span>
+        <span class="inv-icon">☕</span>
+        <span class="inv-count"></span>
+      </button>
+      <button class="inv-slot empty" type="button" data-inv-slot="1" aria-label="Slot 2">
+        <span class="inv-slot-tag">2</span>
+        <span class="inv-icon">📓</span>
+        <span class="inv-count"></span>
+      </button>
+      <button class="inv-slot empty" type="button" data-inv-slot="2" aria-label="Slot 3">
+        <span class="inv-slot-tag">3</span>
+        <span class="inv-icon"></span>
+        <span class="inv-count"></span>
+      </button>
+      <button class="inv-slot empty" type="button" data-inv-slot="3" aria-label="Slot 4">
+        <span class="inv-slot-tag">4</span>
+        <span class="inv-icon"></span>
+        <span class="inv-count"></span>
+      </button>
+      <button id="invThrowBtn" type="button" aria-label="Throw equipped item" disabled>
+        <span>Throw</span>
+        <small>[G]</small>
+      </button>
     </div>
     <div id="controls">
       <kbd>WASD</kbd> Move  · 
@@ -963,7 +1163,8 @@
       <kbd>8</kbd> Canteen  · 
       <kbd>9</kbd> Cafe  · 
       <kbd>F</kbd> Sit/Stand  · 
-      <kbd>E</kbd> Coffee  · 
+      <kbd>E</kbd> Coffee/Shop  · 
+      <kbd>G</kbd> Throw  · 
       <kbd>V</kbd> Free Cam  · 
       <kbd>T</kbd> Time  · 
       <kbd>H</kbd> Hide UI  · 

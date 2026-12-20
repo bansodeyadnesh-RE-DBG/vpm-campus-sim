@@ -98,14 +98,21 @@ const isMobileDevice =
 
 let activeGraphics = loadSavedGraphicsConfig(isMobileDevice, window.devicePixelRatio || 1);
 const renderer = new THREE.WebGLRenderer({
-  antialias: !isMobileDevice,
+  antialias: true,
   powerPreference: 'high-performance',
   stencil: false,
   alpha: false,
 });
-setTextureAnisotropy(
-  Math.min(isMobileDevice ? 2 : 4, renderer.capabilities.getMaxAnisotropy?.() || 4)
+const maxDeviceAniso = renderer.capabilities.getMaxAnisotropy?.() || 4;
+let currentAnisotropy = Math.min(
+  activeGraphics.preset === 'high' || activeGraphics.preset === 'ultra'
+    ? 8
+    : activeGraphics.preset === 'low'
+      ? 2
+      : 4,
+  maxDeviceAniso
 );
+setTextureAnisotropy(currentAnisotropy);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(activeGraphics.resolutionScale);
 renderer.shadowMap.enabled = activeGraphics.shadowMode !== 'off';
@@ -515,7 +522,7 @@ for (const key of paletteNames) {
       : createFacadeTextures(pal);
   const wallMat = new THREE.MeshStandardMaterial({
     map,
-    emissive: new THREE.Color(0xffd584),
+    emissive: new THREE.Color(0xffe9be),
     emissiveMap,
     emissiveIntensity: 0.0,
     roughness: 0.76,
@@ -617,7 +624,7 @@ function createGlowHaloMaterial(initialColor = 0xffb347) {
       varying vec3 vViewDir;
       void main() {
         float ndotv = max(dot(normalize(vNormal), normalize(vViewDir)), 0.0);
-        float glow = (pow(ndotv, 5.2) * 1.15 + pow(ndotv, 1.9) * 0.55) * uOpacity;
+        float glow = (pow(ndotv, 5.8) * 0.9 + pow(ndotv, 2.4) * 0.32) * uOpacity;
         gl_FragColor = vec4(uColor * glow, glow);
       }
     `,
@@ -1129,7 +1136,7 @@ function addSportsTurfMarkings(fp) {
       markings.add(fixture);
 
       const floodlightHalo = new THREE.Mesh(
-        new THREE.SphereGeometry(3.4, isMobileDevice ? 10 : 16, isMobileDevice ? 8 : 12),
+        new THREE.SphereGeometry(2.0, isMobileDevice ? 10 : 14, isMobileDevice ? 8 : 10),
         sportsHaloMat
       );
       floodlightHalo.position.set(x, 11.1, z);
@@ -2879,9 +2886,9 @@ function populateEnvironment() {
       validLamps.length
     );
     const lampHaloMesh = new THREE.SphereGeometry(
-      2.85,
-      isMobileDevice ? 10 : 18,
-      isMobileDevice ? 8 : 14
+      1.55,
+      isMobileDevice ? 10 : 14,
+      isMobileDevice ? 8 : 10
     );
     lampHaloInst = new THREE.InstancedMesh(lampHaloMesh, lampHaloMat, validLamps.length);
     lampHaloInst.frustumCulled = false;
@@ -3428,7 +3435,7 @@ function syncSceneFromTimeState() {
   lampBulbMat.emissive.copy(currentTimeState.lampColor);
   lampBulbMat.emissiveIntensity = currentTimeState.lampGlow * gScale;
   lampHaloMat.uniforms.uColor.value.copy(currentTimeState.lampColor);
-  const haloOpacity = Math.min(0.95, Math.max(0, (currentTimeState.lampGlow * gScale - 0.15) * 0.45));
+  const haloOpacity = Math.min(0.42, Math.max(0, (currentTimeState.lampGlow * gScale - 0.15) * 0.32));
   lampHaloMat.uniforms.uOpacity.value = haloOpacity;
   if (lampHaloInst) lampHaloInst.visible = haloOpacity > 0.015;
 
@@ -3440,7 +3447,7 @@ function syncSceneFromTimeState() {
   sportsFloodlightMat.emissive.copy(currentTimeState.lampColor);
   sportsFloodlightMat.emissiveIntensity = currentTimeState.sportsLampGlow * gScale;
   sportsHaloMat.uniforms.uColor.value.copy(currentTimeState.lampColor);
-  const sportsHaloOpacity = Math.min(0.8, Math.max(0, (currentTimeState.sportsLampGlow * gScale - 0.15) * 0.35));
+  const sportsHaloOpacity = Math.min(0.4, Math.max(0, (currentTimeState.sportsLampGlow * gScale - 0.15) * 0.28));
   sportsHaloMat.uniforms.uOpacity.value = sportsHaloOpacity;
   for (const halo of sportsHaloMeshes) halo.visible = sportsHaloOpacity > 0.015;
   for (const light of sportsFieldLights) {
@@ -3577,7 +3584,7 @@ function updateTimeTransition(dt) {
     timeTransition = null;
     updateLightPool(true);
     if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
-  } else if (shadowTickCounter % 5 === 0) {
+  } else if (shadowTickCounter % 8 === 0) {
     updateLightPool(true);
   }
 }
@@ -3788,6 +3795,251 @@ function closeStationeryShop() {
 
 shopCloseBtnEl?.addEventListener('click', closeStationeryShop);
 
+// --- Inventory Hotbar (Equip / Unequip / Throw 3D Props) ---
+const ITEM_DEFS = {
+  coffee: { id: 'coffee', label: 'Hot Coffee', icon: '☕', color: 0xf5f5f4 },
+  print: { id: 'print', label: 'Printed Lab Manual', icon: '🖨️', color: 0xf8fafc },
+  notebook: { id: 'notebook', label: 'Notebook & Pens', icon: '📓', color: 0x2563eb },
+  sheets: { id: 'sheets', label: 'A2 Drawing Sheets', icon: '📐', color: 0xe2e8f0 },
+  dairy: { id: 'dairy', label: 'Dairy Chocolate', icon: '🍫', color: 0x6d28d9 },
+  wafer: { id: 'wafer', label: 'Wafer Chocolate', icon: '🍫', color: 0xdc2626 },
+};
+const SLOT_PLACEHOLDERS = ['☕', '📓', '', ''];
+const inventorySlots = [null, null, null, null];
+let equippedSlotIndex = -1;
+let heldItemMesh = null;
+const thrownProps = [];
+const invSlotEls = Array.from(document.querySelectorAll('[data-inv-slot]'));
+const invThrowBtnEl = document.getElementById('invThrowBtn');
+
+function createHeldItemMesh(itemId) {
+  if (itemId === 'coffee') return createCoffeeCupMesh();
+  const group = new THREE.Group();
+  if (itemId === 'dairy' || itemId === 'wafer') {
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.05, 0.24),
+      new THREE.MeshStandardMaterial({
+        color: itemId === 'dairy' ? 0x6d28d9 : 0xdc2626,
+        roughness: 0.45,
+      })
+    );
+    group.add(bar);
+  } else if (itemId === 'notebook') {
+    const cover = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.045, 0.26),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.65 })
+    );
+    const pages = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.036, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 })
+    );
+    pages.position.x = 0.015;
+    group.add(cover, pages);
+  } else if (itemId === 'sheets') {
+    const roll = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.44, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.78 })
+    );
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.058, 0.058, 0.04, 10),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 })
+    );
+    roll.rotation.x = Math.PI / 2;
+    band.rotation.x = Math.PI / 2;
+    group.add(roll, band);
+  } else {
+    const stack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.21, 0.035, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 })
+    );
+    const header = new THREE.Mesh(
+      new THREE.BoxGeometry(0.17, 0.04, 0.05),
+      new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.6 })
+    );
+    header.position.z = -0.09;
+    group.add(stack, header);
+  }
+  return group;
+}
+
+function syncEquippedHandMesh() {
+  if (heldItemMesh) {
+    player.userData.rightArm.remove(heldItemMesh);
+    heldItemMesh = null;
+  }
+  heldSnackMesh = null;
+  const active = equippedSlotIndex >= 0 ? inventorySlots[equippedSlotIndex] : null;
+  const nowCoffee = Boolean(active && active.id === 'coffee');
+  const coffeeChanged = hasCoffee !== nowCoffee;
+  hasCoffee = nowCoffee;
+
+  if (active) {
+    const mesh = createHeldItemMesh(active.id);
+    if (active.id === 'coffee') {
+      mesh.position.set(0, -0.66, 0.14);
+      mesh.rotation.x = Math.PI / 6;
+    } else {
+      mesh.position.set(0, -0.62, 0.13);
+      heldSnackMesh = mesh;
+    }
+    player.userData.rightArm.add(mesh);
+    heldItemMesh = mesh;
+  }
+  if (coffeeChanged) multiplayer.syncNow();
+}
+
+function renderInventoryUI() {
+  for (let i = 0; i < invSlotEls.length; i++) {
+    const el = invSlotEls[i];
+    const slot = inventorySlots[i];
+    const iconEl = el.querySelector('.inv-icon');
+    const countEl = el.querySelector('.inv-count');
+    el.classList.toggle('filled', Boolean(slot));
+    el.classList.toggle('empty', !slot);
+    el.classList.toggle('equipped', Boolean(slot && equippedSlotIndex === i));
+    if (iconEl) iconEl.textContent = slot ? slot.icon : SLOT_PLACEHOLDERS[i] || '';
+    if (countEl) countEl.textContent = slot && slot.count > 1 ? `×${slot.count}` : '';
+    el.title = slot
+      ? `${slot.label}${equippedSlotIndex === i ? ' (Equipped — tap to unequip)' : ' (Tap to equip)'}`
+      : i === 0
+        ? 'Coffee slot (grab at Cafe)'
+        : i === 1
+          ? 'Stationery slot (buy at Stationery Shop)'
+          : `Empty slot ${i + 1}`;
+  }
+  const hasEquipped = equippedSlotIndex >= 0 && Boolean(inventorySlots[equippedSlotIndex]);
+  if (invThrowBtnEl) {
+    invThrowBtnEl.disabled = !hasEquipped;
+    invThrowBtnEl.classList.toggle('active', hasEquipped);
+  }
+}
+
+function addInventoryItem(itemId) {
+  const def = ITEM_DEFS[itemId];
+  if (!def) return;
+  let targetIdx = inventorySlots.findIndex((s) => s && s.id === itemId);
+  if (targetIdx >= 0) {
+    inventorySlots[targetIdx].count += 1;
+  } else {
+    const preferred = itemId === 'coffee' ? 0 : 1;
+    if (!inventorySlots[preferred]) {
+      targetIdx = preferred;
+    } else {
+      targetIdx = inventorySlots.findIndex((s) => !s);
+    }
+    if (targetIdx < 0) targetIdx = preferred;
+    inventorySlots[targetIdx] = { ...def, count: 1 };
+  }
+  equippedSlotIndex = targetIdx;
+  syncEquippedHandMesh();
+  renderInventoryUI();
+}
+
+function toggleEquipSlot(idx) {
+  const slot = inventorySlots[idx];
+  if (!slot) {
+    showCoffeeToast(idx === 0 ? '☕ Visit Cafe to grab a coffee!' : '🛍️ Visit Stationery Shop for items!');
+    return;
+  }
+  equippedSlotIndex = equippedSlotIndex === idx ? -1 : idx;
+  syncEquippedHandMesh();
+  renderInventoryUI();
+  if (equippedSlotIndex === idx) {
+    showCoffeeToast(`${slot.icon} Equipped ${slot.label}`);
+  } else {
+    showCoffeeToast(`Unequipped ${slot.label}`);
+  }
+}
+
+function throwEquippedItem() {
+  if (paused || modalOpen || freeCamMode) return;
+  if (equippedSlotIndex < 0) return;
+  const slot = inventorySlots[equippedSlotIndex];
+  if (!slot) return;
+
+  const thrownId = slot.id;
+  const thrownLabel = slot.label;
+  const thrownIcon = slot.icon;
+
+  slot.count -= 1;
+  if (slot.count <= 0) {
+    inventorySlots[equippedSlotIndex] = null;
+    equippedSlotIndex = -1;
+  }
+  syncEquippedHandMesh();
+  renderInventoryUI();
+
+  // Spawn tumbling 3D physics prop arcing forward from the player's hand
+  const proj = createHeldItemMesh(thrownId);
+  const sinY = Math.sin(player.rotation.y);
+  const cosY = Math.cos(player.rotation.y);
+  proj.position.set(
+    player.position.x + sinY * 0.55,
+    player.position.y + 1.35,
+    player.position.z + cosY * 0.55
+  );
+  scene.add(proj);
+  thrownProps.push({
+    mesh: proj,
+    vx: sinY * 7.8,
+    vy: 3.9,
+    vz: cosY * 7.8,
+    spinX: 6.5 + Math.random() * 4,
+    spinZ: 3.5 + Math.random() * 3,
+    floorY: player.position.y + 0.08,
+    life: 25,
+    settled: false,
+  });
+  while (thrownProps.length > 12) {
+    const old = thrownProps.shift();
+    scene.remove(old.mesh);
+  }
+  sipTimer = 0.65;
+  showCoffeeToast(`${thrownIcon} Threw ${thrownLabel}!`);
+}
+
+function updateThrownProps(dt) {
+  for (let i = thrownProps.length - 1; i >= 0; i--) {
+    const p = thrownProps[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      thrownProps.splice(i, 1);
+      continue;
+    }
+    if (p.settled) continue;
+    p.vy -= 14.5 * dt;
+    p.mesh.position.x += p.vx * dt;
+    p.mesh.position.y += p.vy * dt;
+    p.mesh.position.z += p.vz * dt;
+    p.mesh.rotation.x += p.spinX * dt;
+    p.mesh.rotation.z += p.spinZ * dt;
+    if (p.mesh.position.y <= p.floorY) {
+      p.mesh.position.y = p.floorY;
+      p.vy = -p.vy * 0.34;
+      p.vx *= 0.62;
+      p.vz *= 0.62;
+      p.spinX *= 0.5;
+      p.spinZ *= 0.5;
+      if (Math.abs(p.vy) < 0.45 && Math.hypot(p.vx, p.vz) < 0.35) {
+        p.settled = true;
+      }
+    }
+  }
+}
+
+for (let i = 0; i < invSlotEls.length; i++) {
+  invSlotEls[i].addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleEquipSlot(i);
+  });
+}
+invThrowBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  throwEquippedItem();
+});
+renderInventoryUI();
+
 shopItemsListEl?.addEventListener('click', (e) => {
   const btn = e.target.closest('.shop-item-btn');
   if (!btn) return;
@@ -3809,24 +4061,10 @@ shopItemsListEl?.addEventListener('click', (e) => {
   };
   stationeryBag.push(labels[item] || item);
   updateShopUI();
-
-  if (item === 'dairy' || item === 'wafer') {
-    if (heldSnackMesh) player.userData.rightArm.remove(heldSnackMesh);
-    const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.05, 0.24),
-      new THREE.MeshStandardMaterial({
-        color: item === 'dairy' ? 0x6d28d9 : 0xdc2626,
-        roughness: 0.45,
-      })
-    );
-    bar.position.set(0, -0.62, 0.12);
-    player.userData.rightArm.add(bar);
-    heldSnackMesh = bar;
-    sipTimer = 1.35;
-    showCoffeeToast(`🍫 Bought ${labels[item]} (₹${price})! Enjoy!`);
-  } else {
-    showCoffeeToast(`🛍️ Bought ${labels[item]} (₹${price}) from Riya!`);
-  }
+  addInventoryItem(item);
+  sipTimer = 1.1;
+  const invHint = document.body.classList.contains('clean-hud') ? ' (tap ☰ Menu for inventory)' : '';
+  showCoffeeToast(`${ITEM_DEFS[item]?.icon || '🛍️'} Bought ${labels[item] || item} (₹${price})!${invHint}`);
   closeStationeryShop();
 });
 
@@ -3837,14 +4075,16 @@ function handleCoffeeAction() {
     return;
   }
   if (isNearBarista()) {
-    if (!hasCoffee) {
-      hasCoffee = true;
-      const cup = createCoffeeCupMesh();
-      cup.position.set(0, -0.66, 0.14);
-      cup.rotation.x = Math.PI / 6;
-      player.userData.rightArm.add(cup);
-      multiplayer.syncNow();
-      showCoffeeToast('☕ Barista Kabir served you a hot coffee!');
+    const coffeeSlotIdx = inventorySlots.findIndex((s) => s && s.id === 'coffee');
+    if (coffeeSlotIdx < 0) {
+      addInventoryItem('coffee');
+      const invHint = document.body.classList.contains('clean-hud') ? ' (tap ☰ Menu for inventory)' : '';
+      showCoffeeToast(`☕ Barista Kabir served you a hot coffee!${invHint}`);
+    } else if (equippedSlotIndex !== coffeeSlotIdx) {
+      equippedSlotIndex = coffeeSlotIdx;
+      syncEquippedHandMesh();
+      renderInventoryUI();
+      showCoffeeToast('☕ Equipped your hot coffee!');
     } else {
       showCoffeeToast('☕ Enjoying another warm sip of coffee!');
     }
@@ -3945,6 +4185,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     clearMovementKeys();
     releasePointerWithoutPause();
+    mobileControls?.setChatOpen(true);
     multiplayer.focusChat();
     return;
   }
@@ -3959,6 +4200,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'KeyF' && !e.repeat && !freeCamMode) toggleComputerLabSeat();
   if (e.code === 'KeyE' && !e.repeat && !freeCamMode) handleCoffeeAction();
+  if (e.code === 'KeyG' && !e.repeat && !freeCamMode) throwEquippedItem();
   if (e.code === 'KeyV') toggleFreeCam();
   if (e.code === 'KeyT') cycleTimeOfDay();
   if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean-hud');
@@ -4307,6 +4549,8 @@ function buildDynamicPointLightPool() {
   }
 }
 
+const lightPoolCandidates = [];
+
 function updateLightPool(force = false) {
   if (pointLightPool.length === 0 || virtualLights.length === 0) return;
   const focusPos = freeCamMode ? camera.position : player.position;
@@ -4321,7 +4565,7 @@ function updateLightPool(force = false) {
   lastLightPoolX = focusPos.x;
   lastLightPoolZ = focusPos.z;
 
-  const candidates = [];
+  lightPoolCandidates.length = 0;
   for (let i = 0; i < virtualLights.length; i++) {
     const v = virtualLights[i];
     const intensity = Number.isFinite(v.src.intensity) ? v.src.intensity : 0;
@@ -4340,13 +4584,30 @@ function updateLightPool(force = false) {
     const distSq = dx * dx + dy * dy + dz * dz;
     const range = v.src.distance > 0 ? v.src.distance : 35;
     v.score = (intensity * range) / (25 + distSq);
-    candidates.push(v);
+    lightPoolCandidates.push(v);
   }
-  candidates.sort((a, b) => b.score - a.score);
+
+  // Zero-allocation partial selection of the top activePoolSize brightest/closest lights
+  const count = Math.min(activePoolSize, lightPoolCandidates.length);
+  for (let i = 0; i < count; i++) {
+    let bestIdx = i;
+    let bestScore = lightPoolCandidates[i].score;
+    for (let j = i + 1; j < lightPoolCandidates.length; j++) {
+      if (lightPoolCandidates[j].score > bestScore) {
+        bestScore = lightPoolCandidates[j].score;
+        bestIdx = j;
+      }
+    }
+    if (bestIdx !== i) {
+      const tmp = lightPoolCandidates[i];
+      lightPoolCandidates[i] = lightPoolCandidates[bestIdx];
+      lightPoolCandidates[bestIdx] = tmp;
+    }
+  }
 
   for (let i = 0; i < activePoolSize; i++) {
     const slot = pointLightPool[i];
-    const picked = candidates[i];
+    const picked = i < count ? lightPoolCandidates[i] : null;
     if (picked) {
       slot.position.copy(picked.worldPos);
       slot.color.copy(picked.src.color);
@@ -4391,9 +4652,38 @@ function applyPointLightTier(mode) {
   updateLightPool(true);
 }
 
+function applyAnisotropyToScene(targetAniso) {
+  if (targetAniso === currentAnisotropy) return;
+  currentAnisotropy = targetAniso;
+  setTextureAnisotropy(targetAniso);
+  const updated = new Set();
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      for (const tex of [mat.map, mat.normalMap, mat.emissiveMap]) {
+        if (tex && !updated.has(tex)) {
+          updated.add(tex);
+          tex.anisotropy = targetAniso;
+          tex.needsUpdate = true;
+        }
+      }
+    }
+  });
+}
+
 function applyGraphicsConfig(cfg) {
   activeGraphics = cfg;
   renderer.setPixelRatio(cfg.resolutionScale);
+  const targetAniso = Math.min(
+    cfg.preset === 'high' || cfg.preset === 'ultra'
+      ? 8
+      : cfg.preset === 'low'
+        ? 2
+        : 4,
+    maxDeviceAniso
+  );
+  applyAnisotropyToScene(targetAniso);
 
   const wantsShadow = cfg.shadowMode !== 'off';
   renderer.shadowMap.enabled = wantsShadow;
@@ -4423,10 +4713,14 @@ const graphicsController = createGraphicsSettingsController({
   onApply: applyGraphicsConfig,
 });
 
+let smoothDt = 1 / 60;
+
 function animate() {
   requestAnimationFrame(animate);
   const rawDt = clock.getDelta();
-  const dt = Math.min(rawDt, 0.05);
+  const clampedDt = Math.min(rawDt, 0.04);
+  smoothDt = smoothDt * 0.65 + clampedDt * 0.35;
+  const dt = smoothDt;
 
   if (activeGraphics.autoFpsGuard && !adaptiveTierApplied) {
     // Skip initial shader/asset settle window so one-time startup frames don't trigger a false downgrade
@@ -4491,6 +4785,7 @@ function animate() {
   }
   updateMouseLook(dt);
   updatePlayer(dt);
+  updateThrownProps(dt);
   multiplayer.update(dt);
   updateCameraForStructure();
   updateInteriorVisibility();

@@ -25,6 +25,8 @@ export function createMobileControls({
   const placesBtnEl = document.getElementById('mobilePlacesBtn');
   const drawerEl = document.getElementById('mobileTeleportDrawer');
   const chatBtnEl = document.getElementById('mobileChatBtn');
+  const chatCornerBtnEl = document.getElementById('chatCornerBtn');
+  const chatCloseBtnEl = document.getElementById('mpChatCloseBtn');
   const chatPanelEl = document.getElementById('mpChat');
   const fullscreenBtnEl = document.getElementById('mobileFullscreenBtn');
   const hideHudBtnEl = document.getElementById('mobileHideHudBtn');
@@ -215,12 +217,28 @@ export function createMobileControls({
     drawerEl.appendChild(btn);
   }
 
-  chatBtnEl.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const open = chatPanelEl.classList.toggle('mobile-open');
-    chatBtnEl.classList.toggle('active', open);
+  function setChatOpen(open) {
+    chatPanelEl?.classList.toggle('chat-open', Boolean(open));
+    chatBtnEl?.classList.toggle('active', Boolean(open));
     drawerEl.classList.remove('open');
     placesBtnEl.classList.remove('active');
+  }
+
+  chatBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = chatPanelEl.classList.contains('chat-open');
+    setChatOpen(!isOpen);
+  });
+
+  chatCornerBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setChatOpen(true);
+  });
+
+  chatCloseBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setChatOpen(false);
+    document.getElementById('mpChatInput')?.blur();
   });
 
   if (fullscreenBtnEl) {
@@ -295,6 +313,7 @@ export function createMobileControls({
     setFreeCamActive: (active) => {
       camBtnEl.classList.toggle('active', Boolean(active));
     },
+    setChatOpen,
     reset: () => {
       resetJoystick();
       touchPointers.clear();

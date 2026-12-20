@@ -651,6 +651,9 @@ export function createMultiplayerManager({
         cup.rotation.x = Math.PI / 6;
         rp.avatar.userData.rightArm.add(cup);
         rp.coffeeCup = cup;
+      } else if (!rp.hasCoffee && rp.coffeeCup) {
+        rp.avatar.userData.rightArm.remove(rp.coffeeCup);
+        rp.coffeeCup = null;
       }
 
       if (!rp.isSeated && rp.isMoving) {

@@ -5,7 +5,7 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
   if (isMobile) {
     return {
       preset: 'default',
-      resolutionScale: Number(Math.min(safeDpr, 1.45).toFixed(2)),
+      resolutionScale: Number(Math.min(safeDpr, 1.55).toFixed(2)),
       shadowMode: 'off',
       shadowRate: 'static',
       pointLightsMode: 'balanced',
@@ -13,7 +13,7 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
       glowIntensity: 1.0,
       foliageDensity: 1.0,
       viewDistance: 1.0,
-      cloudDetail: 3,
+      cloudDetail: 2,
       autoFpsGuard: true,
     };
   }
@@ -27,12 +27,13 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
     glowIntensity: 1.0,
     foliageDensity: 1.0,
     viewDistance: 1.0,
-    cloudDetail: 3,
+    cloudDetail: 2,
     autoFpsGuard: true,
   };
 }
 
 export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
+  const safeDpr = Math.max(1, Number(deviceDpr) || 1);
   if (presetName === 'default') return getDefaultGraphicsConfig(isMobile, deviceDpr);
   if (presetName === 'low') {
     return {
@@ -67,12 +68,12 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
   if (presetName === 'high') {
     return {
       preset: 'high',
-      resolutionScale: 1.5,
+      resolutionScale: Number(Math.min(Math.max(safeDpr, 1.75), 2.0).toFixed(2)),
       shadowMode: '1024',
-      shadowRate: 'throttled',
+      shadowRate: 'static',
       pointLightsMode: 'full',
-      brightness: 1.05,
-      glowIntensity: 1.2,
+      brightness: 1.03,
+      glowIntensity: 1.1,
       foliageDensity: 1.0,
       viewDistance: 1.15,
       cloudDetail: 3,

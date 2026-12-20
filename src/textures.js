@@ -131,7 +131,7 @@ export function createFacadeTextures(palette) {
 }
 
 export function createPolytechnicFacadeTextures(palette) {
-  const keyBase = `polyFacade:${palette.wall}:${palette.mullion}:${palette.glass}:${palette.trim}`;
+  const keyBase = `polyFacade_v2:${palette.wall}:${palette.mullion}:${palette.glass}:${palette.trim}`;
   const cachedMap = getHydratedTextureImage(`${keyBase}:map`);
   const cachedEm = getHydratedTextureImage(`${keyBase}:em`);
   if (cachedMap && cachedEm) {
@@ -149,31 +149,77 @@ export function createPolytechnicFacadeTextures(palette) {
   ctx.fillStyle = palette.wall;
   ctx.fillRect(0, 0, 256, 256);
 
+  // Subtle plaster micro-grain for close-up sharpness
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.02)' : 'rgba(255,255,255,0.025)';
+    ctx.fillRect((i * 73) % 256, (i * 139) % 256, 3, 2);
+  }
+
   // Subtle top overhanging cream balcony/parapet band
   ctx.fillStyle = '#f5f2e4';
   ctx.fillRect(0, 0, 256, 68);
-  ctx.fillStyle = 'rgba(20, 26, 22, 0.16)';
+  ctx.fillStyle = 'rgba(20, 26, 22, 0.18)';
   ctx.fillRect(0, 68, 256, 8);
 
   // Deep recessed gallery/window band
-  ctx.fillStyle = 'rgba(30, 38, 34, 0.22)';
+  ctx.fillStyle = 'rgba(26, 34, 30, 0.25)';
   ctx.fillRect(0, 76, 256, 152);
 
-  // Two clean tall window/corridor bays per 3.2m horizontal tile
+  // Emissive map starts pitch-black so mullions and walls never glow neon orange
+  emissiveCtx.fillStyle = '#000000';
+  emissiveCtx.fillRect(0, 0, 256, 256);
+
+  // Two crisp subdivided window/corridor bays per 3.2m horizontal tile
   for (let col = 0; col < 2; col++) {
     const x = 14 + col * 124;
     ctx.fillStyle = palette.mullion;
     ctx.fillRect(x, 82, 102, 134);
-    ctx.fillStyle = palette.glass;
-    ctx.fillRect(x + 5, 87, 92, 124);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(x + 9, 87, 10, 124);
-    ctx.fillStyle = palette.mullion;
-    ctx.fillRect(x + 49, 87, 4, 124);
-    ctx.fillRect(x + 5, 132, 92, 4);
 
-    emissiveCtx.fillStyle = col === 0 ? '#fde68a' : '#fcd34d';
-    emissiveCtx.fillRect(x + 7, 89, 88, 120);
+    // Subtle reflective architectural glass gradient
+    const g = ctx.createLinearGradient(x + 5, 87, x + 97, 211);
+    g.addColorStop(0, '#3a4b52');
+    g.addColorStop(0.5, palette.glass);
+    g.addColorStop(1, '#1b2427');
+    ctx.fillStyle = g;
+    ctx.fillRect(x + 5, 87, 92, 124);
+
+    // Crisp glass reflection streak
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.13)';
+    ctx.beginPath();
+    ctx.moveTo(x + 12, 87);
+    ctx.lineTo(x + 30, 87);
+    ctx.lineTo(x + 12, 211);
+    ctx.lineTo(x + 5, 211);
+    ctx.closePath();
+    ctx.fill();
+
+    // Horizontal & vertical mullions matching real corridor/classroom windows
+    ctx.fillStyle = palette.mullion;
+    ctx.fillRect(x + 35, 87, 4, 124);
+    ctx.fillRect(x + 65, 87, 4, 124);
+    ctx.fillRect(x + 5, 126, 92, 5);
+    ctx.fillRect(x + 5, 169, 92, 4);
+
+    // Soft warm-ivory interior room glow strictly inside the window panes (mullions stay dark!)
+    const paneCols = [
+      [x + 7, 26],
+      [x + 41, 22],
+      [x + 71, 24],
+    ];
+    const paneRows = [
+      [89, 35, col === 0 ? 0.85 : 0.48],
+      [133, 34, col === 0 ? 0.92 : 0.56],
+      [175, 34, col === 0 ? 0.35 : 0.25],
+    ];
+    for (const [py, ph, strength] of paneRows) {
+      const eg = emissiveCtx.createLinearGradient(0, py, 0, py + ph);
+      eg.addColorStop(0, `rgba(255, 232, 184, ${strength.toFixed(2)})`);
+      eg.addColorStop(1, `rgba(235, 192, 122, ${(strength * 0.55).toFixed(2)})`);
+      emissiveCtx.fillStyle = eg;
+      for (const [px, pw] of paneCols) {
+        emissiveCtx.fillRect(px, py, pw, ph);
+      }
+    }
   }
 
   // Lower spandrel sill
@@ -214,19 +260,35 @@ export function createRoofTexture(baseColor = '#94a3b8') {
 }
 
 export function createGroundTexture() {
-  return createFromCacheOrDraw('ground', 512, 512, 90, 90, true, (ctx) => {
-    ctx.fillStyle = '#bccca9';
+  return createFromCacheOrDraw('ground_v2', 512, 512, 140, 140, true, (ctx) => {
+    // Crisp warm stone-sage courtyard base (replaces blurry 5x5 polka-dot tiling)
+    ctx.fillStyle = '#adb8a4';
     ctx.fillRect(0, 0, 512, 512);
 
-    for (let i = 0; i < 4500; i++) {
-      const shade =
+    // Subtle interlocking concrete-earth tonal variation across large patches
+    for (let i = 0; i < 42; i++) {
+      const rx = (i * 137) % 512;
+      const ry = (i * 223) % 512;
+      const rad = 38 + (i % 4) * 18;
+      const grad = ctx.createRadialGradient(rx, ry, 2, rx, ry, rad);
+      const col = i % 2 === 0 ? 'rgba(92, 112, 82, 0.08)' : 'rgba(222, 226, 210, 0.08)';
+      grad.addColorStop(0, col);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(rx - rad, ry - rad, rad * 2, rad * 2);
+    }
+
+    // Fine organic micro-grain (1px-2px) for sharp close-up ground detail
+    for (let i = 0; i < 9500; i++) {
+      const x = (i * 193 + (i >> 3) * 17) % 512;
+      const y = (i * 317 + (i >> 2) * 29) % 512;
+      ctx.fillStyle =
         i % 3 === 0
-          ? 'rgba(74, 110, 62, 0.08)'
+          ? 'rgba(72, 92, 64, 0.09)'
           : i % 3 === 1
-            ? 'rgba(220, 226, 200, 0.1)'
-            : 'rgba(130, 120, 95, 0.06)';
-      ctx.fillStyle = shade;
-      ctx.fillRect((i * 193) % 512, (i * 317) % 512, 5, 5);
+            ? 'rgba(235, 238, 225, 0.09)'
+            : 'rgba(115, 108, 92, 0.07)';
+      ctx.fillRect(x, y, i % 5 === 0 ? 2 : 1, 1);
     }
   });
 }
