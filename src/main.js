@@ -305,8 +305,7 @@ const skyUniforms = {
   time: { value: 0.0 },
 };
 
-scene.add(
-  new THREE.Mesh(
+const skyMesh = new THREE.Mesh(
     new THREE.SphereGeometry(1100, 40, 28),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -406,8 +405,8 @@ scene.add(
         }
       `,
     })
-  )
-);
+  );
+scene.add(skyMesh);
 
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 pmremGenerator.compileEquirectangularShader();
@@ -1643,6 +1642,9 @@ function assignOverlapSlots(items) {
   return maxSlot;
 }
 
+let roadsGroupRef = null;
+let landscapeGroupRef = null;
+
 function buildRoadsFromFeatures(roadFeatures) {
   const roadItems = [];
   const footpathItems = [];
@@ -1794,6 +1796,7 @@ function buildRoadsFromFeatures(roadFeatures) {
     }
   }
   batchGroupMeshes(roadsGroup, { forceNoCastShadow: true });
+  roadsGroupRef = roadsGroup;
   scene.add(roadsGroup);
 }
 
@@ -3286,8 +3289,8 @@ async function loadCampus() {
           z: b1Pos.z,
           lookX: b1Look.x,
           lookZ: b1Look.z,
-          cameraDistance: 8.5,
-          cameraHeight: 4.0,
+          cameraDistance: 5.5,
+          cameraHeight: 1.95,
         };
         teleportPoints.polytechnicBalcony2 = {
           x: b1Pos.x,
@@ -3295,8 +3298,8 @@ async function loadCampus() {
           z: b1Pos.z,
           lookX: b1Look.x,
           lookZ: b1Look.z,
-          cameraDistance: 8.5,
-          cameraHeight: 4.0,
+          cameraDistance: 5.5,
+          cameraHeight: 1.95,
         };
 
         polytechnicInteriorSystem = createPolytechnicInteriorSystem({
@@ -3430,6 +3433,7 @@ async function loadCampus() {
   }
 
   batchGroupMeshes(landscapeGroup, { forceNoCastShadow: true });
+  landscapeGroupRef = landscapeGroup;
   scene.add(landscapeGroup);
   batchGroupMeshes(allRoofsGroup, { forceNoCastShadow: isMobileDevice });
   scene.add(allRoofsGroup);
@@ -3448,6 +3452,7 @@ async function loadCampus() {
   }
   updateInteriorVisibility();
   updateLightPool(true);
+  buildCameraOccluders();
 
   // Pre-compile active shaders once against the fixed PointLight pool so movement stays stutter-free
   try {
@@ -4574,32 +4579,198 @@ function updatePlayer(dt) {
   }
 }
 
-function updateCameraForStructure() {
-  const underStructure =
-    !freeCamMode &&
-    buildingFootprints.some((footprint) =>
-      pointInRing(player.position.x, player.position.z, footprint.outer)
-    );
+// --- Universal Camera Ceiling-Lock & Spring-Arm Collision System ---
+// Automatically lowers camera height under ANY balcony, portico, roof overhang,
+// archway, or interior ceiling, and pulls clear of walls — never clips hollow faces.
+const cameraOccluders = [];
+const camRaycaster = new THREE.Raycaster();
+const camProbeOrigin = new THREE.Vector3();
+const camProbeDir = new THREE.Vector3();
+const camQueryBox = new THREE.Box3();
+const camNormalMat = new THREE.Matrix3();
+const camHitNormal = new THREE.Vector3();
+const camNearbyMeshes = [];
+const camUpVec = new THREE.Vector3(0, 1, 0);
+const CEILING_CLEARANCE = 0.46;
+const WALL_CLEARANCE = 0.38;
+const CEILING_PROBE_DIST = 6.5;
 
-  player.visible = true;
+function isOpaqueCameraOccluderMat(mat) {
+  if (!mat) return false;
+  if (Array.isArray(mat)) return mat.some((m) => isOpaqueCameraOccluderMat(m));
+  if (mat.transparent && (mat.opacity ?? 1) < 0.7) return false;
+  if (mat.blending === THREE.AdditiveBlending) return false;
+  return true;
+}
 
-  if (underStructure && !cameraUnderStructure) {
-    exteriorCameraDistance = camera.position.distanceTo(controls.target);
-    cameraUnderStructure = true;
-  } else if (!underStructure && cameraUnderStructure) {
-    cameraUnderStructure = false;
-    if (!freeCamMode) {
-      camOffsetScratch.copy(camera.position).sub(controls.target);
-      if (camOffsetScratch.lengthSq() > 0) {
-        camera.position.copy(controls.target).add(camOffsetScratch.setLength(exteriorCameraDistance));
+function buildCameraOccluders() {
+  cameraOccluders.length = 0;
+  scene.updateMatrixWorld(true);
+  const skipSet = new Set([ground, player]);
+  if (skyMesh) skipSet.add(skyMesh);
+  if (roadsGroupRef) skipSet.add(roadsGroupRef);
+  if (landscapeGroupRef) skipSet.add(landscapeGroupRef);
+
+  scene.traverse((obj) => {
+    if (!obj.isMesh || obj.isInstancedMesh || obj.isSprite) return;
+    let p = obj;
+    while (p && p !== scene) {
+      if (skipSet.has(p) || p.userData?.noBatch) return;
+      p = p.parent;
+    }
+    if (!isOpaqueCameraOccluderMat(obj.material)) return;
+    if (!obj.geometry) return;
+
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty()) return;
+    // Skip ultra-flat ground decals/plaza/sports turf markings (< 0.14m tall)
+    if (box.max.y - box.min.y < 0.14 && box.min.y < 0.25) return;
+
+    const ancestors = [];
+    let anc = obj;
+    while (anc && anc !== scene) {
+      ancestors.push(anc);
+      anc = anc.parent;
+    }
+    cameraOccluders.push({ mesh: obj, box, ancestors });
+  });
+}
+
+function collectNearbyCameraMeshes(targetX, targetY, targetZ, camX, camY, camZ) {
+  camNearbyMeshes.length = 0;
+  camQueryBox.min.set(
+    Math.min(targetX, camX) - 0.6,
+    Math.min(targetY, camY) - 0.6,
+    Math.min(targetZ, camZ) - 0.6
+  );
+  camQueryBox.max.set(
+    Math.max(targetX, camX) + 0.6,
+    Math.max(targetY, camY) + CEILING_PROBE_DIST,
+    Math.max(targetZ, camZ) + 0.6
+  );
+
+  for (let i = 0; i < cameraOccluders.length; i++) {
+    const entry = cameraOccluders[i];
+    if (!entry.box.intersectsBox(camQueryBox)) continue;
+    let vis = true;
+    for (let j = 0; j < entry.ancestors.length; j++) {
+      if (!entry.ancestors[j].visible) {
+        vis = false;
+        break;
       }
+    }
+    if (vis) camNearbyMeshes.push(entry.mesh);
+  }
+  return camNearbyMeshes;
+}
+
+function probeLowestCeilingY(x, startY, z, meshes) {
+  if (meshes.length === 0) return Infinity;
+  camProbeOrigin.set(x, startY, z);
+  camRaycaster.set(camProbeOrigin, camUpVec);
+  camRaycaster.near = 0.05;
+  camRaycaster.far = CEILING_PROBE_DIST;
+  const hits = camRaycaster.intersectObjects(meshes, false);
+  let lowest = Infinity;
+  for (let i = 0; i < hits.length; i++) {
+    const h = hits[i];
+    if (h.point.y <= startY + 0.35) continue;
+    if (h.face) {
+      camNormalMat.getNormalMatrix(h.object.matrixWorld);
+      camHitNormal.copy(h.face.normal).applyMatrix3(camNormalMat).normalize();
+      if (Math.abs(camHitNormal.y) < 0.5) continue;
+    }
+    if (h.point.y < lowest) lowest = h.point.y;
+  }
+  return lowest;
+}
+
+function resolveCameraCollisions() {
+  if (freeCamMode || cameraOccluders.length === 0) return;
+
+  const target = controls.target;
+  const nearby = collectNearbyCameraMeshes(
+    target.x,
+    target.y,
+    target.z,
+    camera.position.x,
+    camera.position.y,
+    camera.position.z
+  );
+  if (nearby.length === 0) return;
+
+  let adjusted = false;
+
+  // Stage A: Lock camera height below ANY ceiling slab/overhang above player OR above camera XZ
+  const ceilAbovePlayer = probeLowestCeilingY(target.x, player.position.y + 1.2, target.z, nearby);
+  const ceilAboveCam = probeLowestCeilingY(camera.position.x, player.position.y + 1.2, camera.position.z, nearby);
+  const ceilingY = Math.min(ceilAbovePlayer, ceilAboveCam);
+  if (ceilingY < Infinity) {
+    const maxCamY = Math.max(player.position.y + 0.9, ceilingY - CEILING_CLEARANCE);
+    if (camera.position.y > maxCamY) {
+      camera.position.y = maxCamY;
+      adjusted = true;
     }
   }
 
-  controls.minDistance = underStructure ? 2.5 : 4;
-  controls.maxDistance = underStructure ? 3.6 : 420;
-  controls.minPolarAngle = underStructure ? 1.15 : 0;
-  controls.maxPolarAngle = 1.65;
+  // Stage B: Raycast from player head toward camera; lower height on overhead hits, pull in on walls
+  for (let pass = 0; pass < 2; pass++) {
+    camProbeDir.copy(camera.position).sub(target);
+    const fullDist = camProbeDir.length();
+    if (fullDist < 0.25) break;
+    camProbeDir.divideScalar(fullDist);
+
+    camRaycaster.set(target, camProbeDir);
+    camRaycaster.near = 0.1;
+    camRaycaster.far = fullDist + WALL_CLEARANCE;
+    const hits = camRaycaster.intersectObjects(nearby, false);
+    if (hits.length === 0) break;
+
+    const hit = hits[0];
+    let isOverheadSlab = false;
+    if (hit.face) {
+      camNormalMat.getNormalMatrix(hit.object.matrixWorld);
+      camHitNormal.copy(hit.face.normal).applyMatrix3(camNormalMat).normalize();
+      isOverheadSlab = Math.abs(camHitNormal.y) > 0.55 && hit.point.y > target.y + 0.2;
+    }
+
+    if (isOverheadSlab && pass === 0) {
+      // Lower camera height cleanly below the overhead surface while keeping horizontal distance!
+      const loweredY = Math.max(player.position.y + 0.85, hit.point.y - CEILING_CLEARANCE);
+      if (loweredY < camera.position.y) {
+        camera.position.y = loweredY;
+        adjusted = true;
+        continue;
+      }
+    }
+
+    // Pull forward cleanly in front of vertical wall, pillar, or low lintel
+    const safeDist = Math.max(1.15, hit.distance - WALL_CLEARANCE);
+    if (safeDist < fullDist) {
+      camera.position.copy(target).addScaledVector(camProbeDir, safeDist);
+      adjusted = true;
+    }
+    break;
+  }
+
+  // Keep camera cleanly above current floor level
+  const minCamY = player.position.y + 0.48;
+  if (camera.position.y < minCamY) {
+    camera.position.y = minCamY;
+    adjusted = true;
+  }
+
+  if (adjusted) {
+    camera.lookAt(target);
+  }
+}
+
+function updateCameraForStructure() {
+  player.visible = true;
+  controls.minDistance = freeCamMode ? 2.5 : 1.5;
+  controls.maxDistance = 420;
+  controls.minPolarAngle = 0.08;
+  controls.maxPolarAngle = 1.62;
 }
 
 function updateMouseLook(dt) {
@@ -4926,6 +5097,7 @@ function animate() {
   lightPoolTimer += dt;
   updateLightPool(false);
   controls.update();
+  resolveCameraCollisions();
   renderer.render(scene, camera);
 }
 
