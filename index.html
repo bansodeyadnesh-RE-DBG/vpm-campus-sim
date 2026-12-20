@@ -7,6 +7,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#0f172a" />
+    <link rel="manifest" href="/manifest.json" />
     <title>VPM Campus Simulator</title>
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -204,6 +205,145 @@
         color: #cbd5e1;
       }
       .gfx-check-row input { accent-color: #22c55e; }
+      .cache-panel {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(148, 163, 184, 0.22);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .cache-info {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1 1 180px;
+      }
+      .cache-title {
+        font-size: 12px;
+        font-weight: 700;
+        color: #cbd5e1;
+      }
+      #cacheStatusText {
+        font-size: 11px;
+        color: #93c5fd;
+        word-break: break-word;
+      }
+      .cache-actions {
+        display: flex;
+        gap: 6px;
+      }
+      .cache-btn {
+        background: #334155;
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 6px;
+        padding: 5px 10px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .cache-btn:hover { background: #475569; }
+      .cache-btn:disabled { opacity: 0.55; cursor: wait; }
+      .cache-btn-danger {
+        background: rgba(153, 27, 27, 0.65);
+        border-color: rgba(248, 113, 113, 0.45);
+      }
+      .cache-btn-danger:hover { background: rgba(185, 28, 28, 0.85); }
+      #assetLoaderModal {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(circle at top, #0f172a 0%, #020617 70%);
+        color: #f8fafc;
+        transition: opacity 0.28s ease;
+      }
+      #assetLoaderModal.fade-out { opacity: 0; pointer-events: none; }
+      #assetLoaderModal.hidden { display: none; }
+      .asset-loader-card {
+        width: min(380px, 90vw);
+        padding: 24px 24px 20px;
+        border-radius: 16px;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: rgba(15, 23, 42, 0.94);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .asset-loader-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      #assetLoaderTitle {
+        font-size: 18px;
+        font-weight: 700;
+        color: #f8fafc;
+      }
+      #assetLoaderPct {
+        font-size: 14px;
+        font-weight: 700;
+        color: #38bdf8;
+        font-variant-numeric: tabular-nums;
+      }
+      .asset-loader-sub {
+        font-size: 12px;
+        color: #94a3b8;
+        line-height: 1.4;
+      }
+      .asset-loader-track {
+        width: 100%;
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(30, 41, 59, 0.95);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        overflow: hidden;
+      }
+      #assetLoaderBar {
+        width: 0%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 55%, #34d399 100%);
+        transition: width 0.16s ease;
+      }
+      .asset-loader-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 11.5px;
+        color: #cbd5e1;
+      }
+      #assetLoaderStatus {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #assetLoaderSkipBtn {
+        background: transparent;
+        color: #94a3b8;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 6px;
+        padding: 4px 10px;
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      #assetLoaderSkipBtn:hover {
+        color: #f8fafc;
+        border-color: rgba(148, 163, 184, 0.55);
+      }
       #resumeButton, #editAvatarButton, #mpJoinButton, #mpChatSendBtn {
         padding: 9px 18px;
         border: 0;
@@ -939,6 +1079,16 @@
             <input id="gfxAutoFps" type="checkbox" checked />
             <span>Auto FPS Guard (auto-scales down if laggy)</span>
           </label>
+          <div class="cache-panel" aria-label="Local assets and cache">
+            <div class="cache-info">
+              <span class="cache-title">Local Assets &amp; Cache</span>
+              <span id="cacheStatusText">Checking local cache...</span>
+            </div>
+            <div class="cache-actions">
+              <button id="cacheRedownloadBtn" class="cache-btn" type="button">Re-download</button>
+              <button id="cacheClearBtn" class="cache-btn cache-btn-danger" type="button">Clear Cache</button>
+            </div>
+          </div>
         </div>
         <p id="pauseStatus" aria-live="polite">Click Resume to continue.</p>
       </section>
@@ -1006,22 +1156,38 @@
         <button id="mpJoinButton" type="submit">Enter Campus</button>
       </form>
     </div>
+    <div id="assetLoaderModal" aria-hidden="false" role="dialog" aria-labelledby="assetLoaderTitle">
+      <div class="asset-loader-card">
+        <div class="asset-loader-top">
+          <h2 id="assetLoaderTitle">Preparing VPM Campus</h2>
+          <span id="assetLoaderPct">0%</span>
+        </div>
+        <p class="asset-loader-sub">First-time setup saves campus files and textures locally on your device so future visits open faster with less server load.</p>
+        <div class="asset-loader-track" aria-hidden="true">
+          <div id="assetLoaderBar"></div>
+        </div>
+        <div class="asset-loader-footer">
+          <span id="assetLoaderStatus" aria-live="polite">Checking local campus cache...</span>
+          <button id="assetLoaderSkipBtn" type="button">Skip</button>
+        </div>
+      </div>
+    </div>
     <script>
       window.addEventListener('error', (ev) => {
         const el = document.getElementById('mpBootWarning');
-        if (el && !window.__VPM_CAMPUS_READY) {
+        if (el && !window.__VPM_CAMPUS_READY && !window.__VPM_CAMPUS_BOOTSTRAP_ACTIVE) {
           el.style.display = 'block';
           el.textContent = 'Startup error: ' + (ev.message || 'Check terminal / console') + '. Run "npm run dev" and open http://localhost:5173.';
         }
       });
       setTimeout(() => {
         const el = document.getElementById('mpBootWarning');
-        if (el && !window.__VPM_CAMPUS_READY) {
+        if (el && !window.__VPM_CAMPUS_READY && !window.__VPM_CAMPUS_BOOTSTRAP_ACTIVE) {
           el.style.display = 'block';
           el.textContent = 'App script did not load. If you opened index.html via Live Server, run "npm run dev" instead and open http://localhost:5173 (or "npm run build && npm start" for http://localhost:3000).';
         }
-      }, 2500);
+      }, 3500);
     </script>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/bootstrap.js"></script>
   </body>
 </html>

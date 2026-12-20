@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -27,6 +28,7 @@ const MIME_TYPES = {
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.geojson': 'application/geo+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -83,6 +85,31 @@ function broadcast(payload, excludeId = null) {
   }
 }
 
+const COMPRESSIBLE_EXTS = new Set([
+  '.html',
+  '.js',
+  '.mjs',
+  '.css',
+  '.json',
+  '.webmanifest',
+  '.geojson',
+  '.svg',
+]);
+const staticAssetCache = new Map();
+
+function getCachedStaticFile(filePath, ext) {
+  const stat = fs.statSync(filePath);
+  const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+  const existing = staticAssetCache.get(filePath);
+  if (existing && existing.etag === etag) return existing;
+
+  const raw = fs.readFileSync(filePath);
+  const gzipped = COMPRESSIBLE_EXTS.has(ext) && raw.length >= 1024 ? zlib.gzipSync(raw) : null;
+  const entry = { etag, raw, gzipped };
+  staticAssetCache.set(filePath, entry);
+  return entry;
+}
+
 function serveStatic(req, res) {
   const urlPath = (req.url || '/').split('?')[0];
 
@@ -130,18 +157,43 @@ function serveStatic(req, res) {
 
   const ext = path.extname(filePath).toLowerCase();
   const mimeType = MIME_TYPES[ext] || 'application/octet-stream';
+  const normalizedRel = path.relative(DIST_DIR, filePath).replace(/\\/g, '/');
   const cacheControl =
-    ext === '.html'
+    ext === '.html' || normalizedRel === 'sw.js' || normalizedRel === 'asset-manifest.json'
       ? 'no-cache'
-      : relativePath.startsWith('assets/')
+      : normalizedRel.startsWith('assets/')
         ? 'public, max-age=31536000, immutable'
-        : 'public, max-age=3600';
+        : 'public, max-age=86400';
 
-  res.writeHead(200, {
+  const entry = getCachedStaticFile(filePath, ext);
+  const headers = {
     'Content-Type': mimeType,
     'Cache-Control': cacheControl,
-  });
-  fs.createReadStream(filePath).pipe(res);
+    ETag: entry.etag,
+  };
+
+  if (entry.gzipped) {
+    headers['Vary'] = 'Accept-Encoding';
+  }
+
+  if (req.headers['if-none-match'] === entry.etag) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (entry.gzipped && /\bgzip\b/i.test(acceptEncoding)) {
+    headers['Content-Encoding'] = 'gzip';
+    headers['Content-Length'] = entry.gzipped.length;
+    res.writeHead(200, headers);
+    res.end(entry.gzipped);
+    return;
+  }
+
+  headers['Content-Length'] = entry.raw.length;
+  res.writeHead(200, headers);
+  res.end(entry.raw);
 }
 
 const server = http.createServer(serveStatic);

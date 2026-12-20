@@ -42,6 +42,11 @@ import {
   createGraphicsSettingsController,
   loadSavedGraphicsConfig,
 } from './graphicsSettings.js';
+import {
+  getLocalCacheSummary,
+  clearAllLocalAssets,
+} from './assetCache.js';
+import { flushPendingTexturesToCache } from './textureCache.js';
 
 // Campus center (Jnanadweepa, Thane West)
 const ORIGIN = { lat: 19.1897, lon: 72.9805 };
@@ -126,6 +131,43 @@ const pauseMenuEl = document.getElementById('pauseMenu');
 const pauseStatusEl = document.getElementById('pauseStatus');
 const resumeButtonEl = document.getElementById('resumeButton');
 const editAvatarButtonEl = document.getElementById('editAvatarButton');
+const cacheStatusTextEl = document.getElementById('cacheStatusText');
+const cacheRedownloadBtnEl = document.getElementById('cacheRedownloadBtn');
+const cacheClearBtnEl = document.getElementById('cacheClearBtn');
+
+async function refreshCacheStatusUI() {
+  if (!cacheStatusTextEl) return;
+  try {
+    const summary = await getLocalCacheSummary();
+    cacheStatusTextEl.textContent = summary.text;
+  } catch {
+    cacheStatusTextEl.textContent = 'Local cache unavailable';
+  }
+}
+
+cacheClearBtnEl?.addEventListener('click', async () => {
+  cacheClearBtnEl.disabled = true;
+  if (cacheRedownloadBtnEl) cacheRedownloadBtnEl.disabled = true;
+  if (cacheStatusTextEl) cacheStatusTextEl.textContent = 'Clearing local cache...';
+  try {
+    await clearAllLocalAssets();
+  } finally {
+    cacheClearBtnEl.disabled = false;
+    if (cacheRedownloadBtnEl) cacheRedownloadBtnEl.disabled = false;
+    await refreshCacheStatusUI();
+  }
+});
+
+cacheRedownloadBtnEl?.addEventListener('click', async () => {
+  cacheRedownloadBtnEl.disabled = true;
+  if (cacheClearBtnEl) cacheClearBtnEl.disabled = true;
+  if (cacheStatusTextEl) cacheStatusTextEl.textContent = 'Clearing cache & reloading...';
+  try {
+    await clearAllLocalAssets();
+  } finally {
+    window.location.reload();
+  }
+});
 
 function clearMovementKeys() {
   for (const code of Object.keys(keys)) keys[code] = false;
@@ -168,6 +210,7 @@ function pauseGame() {
   pauseStatusEl.textContent = isMobileDevice
     ? 'Adjust graphics or tap Resume to continue.'
     : 'Click Resume to capture the mouse and continue.';
+  refreshCacheStatusUI();
   if (document.pointerLockElement === renderer.domElement) {
     document.exitPointerLock();
   }
@@ -3158,6 +3201,11 @@ async function loadCampus() {
     player.position.set(bestSpawn.x, 0, bestSpawn.z);
     snapFollowCamera();
   }
+
+  // Persist freshly drawn procedural textures as lossless PNGs in IndexedDB in the background
+  flushPendingTexturesToCache()
+    .then(() => refreshCacheStatusUI())
+    .catch(() => {});
 }
 
 // --- Time of Day & Smooth Transitions ---
@@ -4197,5 +4245,6 @@ function animate() {
 window.__VPM_CAMPUS_READY = true;
 applyTimeOfDay(0, true);
 controls.enablePan = false;
+refreshCacheStatusUI();
 loadCampus();
 animate();
