@@ -47,6 +47,7 @@ import { createMiniGamesManager } from './miniGames.js';
 import { createMobileControls } from './mobileControls.js';
 import { createGraphicsSettingsController, loadSavedGraphicsConfig } from './graphicsSettings.js';
 import { createMinimapSystem } from './minimap.js';
+import { createCampusPathfinder } from './pathfinding.js';
 import { createQuestManager } from './quests.js';
 import { createPhotoMode } from './photoMode.js';
 import { createCourtyardPlaza, createCreekHorizonPolish } from './environmentPolish.js';
@@ -3696,6 +3697,24 @@ async function loadCampus() {
     roads: mapRoads,
     pins: mapPins,
   });
+  // Build obstacle-avoiding A* pathfinder for smart map + 3D glittery routes
+  let pfMinX = -150, pfMaxX = 190, pfMinZ = -170, pfMaxZ = 190;
+  for (const p of mapPins) {
+    pfMinX = Math.min(pfMinX, p.x - 35);
+    pfMaxX = Math.max(pfMaxX, p.x + 35);
+    pfMinZ = Math.min(pfMinZ, p.z - 35);
+    pfMaxZ = Math.max(pfMaxZ, p.z + 35);
+  }
+  const campusPathfinder = createCampusPathfinder({
+    bounds: { minX: pfMinX, maxX: pfMaxX, minZ: pfMinZ, maxZ: pfMaxZ },
+    buildings: buildingFootprints,
+    waters: waterFootprints,
+    roads: roadSegments,
+    wallSegments: compoundWallSegments,
+    colliders: buildingColliders,
+    cellSize: 2.0,
+  });
+  minimap.setPathfinder(campusPathfinder);
   const questLookup = {};
   for (const p of mapPins) questLookup[p.id] = p;
   if (polytechnicInteriorSystem?.submissionDeskPos) {
@@ -3813,25 +3832,35 @@ wpGroundRing.position.y = 0.14;
 wpGroup.add(wpGroundRing);
 scene.add(wpGroup);
 let activeWaypoint = null;
+let activeRoutePoints = [];
 
 function setWorldWaypoint(wp) {
-  activeWaypoint = wp;
-  wpGroup.visible = Boolean(wp);
-  if (wp) {
-    wpBeacon.position.set(wp.x, 8, wp.z);
-    wpGroundRing.position.set(wp.x, 0.14, wp.z);
-    showCoffeeToast(`✨ Path marked to ${wp.label}!`);
+  activeWaypoint = wp ? { x: wp.x, z: wp.z, label: wp.label } : null;
+  activeRoutePoints =
+    wp && Array.isArray(wp.path) && wp.path.length >= 2
+      ? wp.path.map((p) => ({ x: p.x, z: p.z }))
+      : wp
+        ? [{ x: player.position.x, z: player.position.z }, { x: wp.x, z: wp.z }]
+        : [];
+  wpGroup.visible = Boolean(activeWaypoint);
+  if (activeWaypoint) {
+    wpBeacon.position.set(activeWaypoint.x, 8, activeWaypoint.z);
+    wpGroundRing.position.set(activeWaypoint.x, 0.14, activeWaypoint.z);
+    const distLabel = Number.isFinite(wp?.lengthMeters) ? ` (${Math.round(wp.lengthMeters)}m)` : '';
+    showCoffeeToast(`✨ Smart route marked to ${activeWaypoint.label}${distLabel}!`);
   }
 }
 
 function updateWorldWaypoint(tSec) {
   if (!activeWaypoint) return;
-  const dx = activeWaypoint.x - player.position.x;
-  const dz = activeWaypoint.z - player.position.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist < 3.6) {
+  const distToDest = Math.hypot(
+    activeWaypoint.x - player.position.x,
+    activeWaypoint.z - player.position.z
+  );
+  if (distToDest < 3.6) {
     const arrived = activeWaypoint.label;
     activeWaypoint = null;
+    activeRoutePoints = [];
     wpGroup.visible = false;
     minimap?.clearWaypoint?.(false);
     audio.playReward();
@@ -3843,15 +3872,38 @@ function updateWorldWaypoint(tSec) {
   wpGroundRing.scale.setScalar(pulse);
   wpBeacon.material.opacity = 0.24 + 0.12 * Math.sin(tSec * 4.0);
 
+  // Build live polyline anchored at the player's current position
+  const pts = activeRoutePoints;
+  if (pts.length < 2) return;
+  pts[0].x = player.position.x;
+  pts[0].z = player.position.z;
+
+  let totalLen = 0;
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) {
+    totalLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    cum.push(totalLen);
+  }
+  if (totalLen < 0.5) return;
+
   for (let i = 0; i < WP_GLITTER_COUNT; i++) {
-    const phase = ((i / WP_GLITTER_COUNT) + tSec * 0.34) % 1;
-    const x = player.position.x + dx * phase;
-    const z = player.position.z + dz * phase;
-    const sway = Math.sin(tSec * 3.8 + i * 1.3) * 0.22;
-    const px = -dz / dist;
-    const pz = dx / dist;
+    const phase = ((i / WP_GLITTER_COUNT) + tSec * 0.26) % 1;
+    const targetD = phase * totalLen;
+    let segIdx = 0;
+    while (segIdx < cum.length - 2 && cum[segIdx + 1] < targetD) segIdx++;
+    const segLen = Math.max(1e-4, cum[segIdx + 1] - cum[segIdx]);
+    const frac = (targetD - cum[segIdx]) / segLen;
+    const ax = pts[segIdx].x;
+    const az = pts[segIdx].z;
+    const bx = pts[segIdx + 1].x;
+    const bz = pts[segIdx + 1].z;
+    const x = ax + (bx - ax) * frac;
+    const z = az + (bz - az) * frac;
+    const px = -(bz - az) / segLen;
+    const pz = (bx - ax) / segLen;
+    const sway = Math.sin(tSec * 3.8 + i * 1.3) * 0.2;
     const sp = wpGlitterSprites[i];
-    sp.position.set(x + px * sway, 0.38 + Math.abs(Math.sin(tSec * 4.6 + i * 0.9)) * 0.36, z + pz * sway);
+    sp.position.set(x + px * sway, 0.38 + Math.abs(Math.sin(tSec * 4.6 + i * 0.9)) * 0.34, z + pz * sway);
     const sz = (0.42 + 0.38 * Math.sin(tSec * 8 + i * 1.7)) * Math.min(1, phase * 5);
     sp.scale.setScalar(Math.max(0.18, sz));
     sp.material.opacity = (0.45 + 0.55 * Math.sin(tSec * 6.5 + i * 2.1)) * Math.min(1, (1 - phase) * 6 + 0.2);
@@ -4298,6 +4350,11 @@ const minimap = createMinimapSystem({
   },
   onWaypointChange: (wp) => {
     setWorldWaypoint(wp);
+  },
+  onRouteUpdate: (pts) => {
+    if (activeWaypoint && Array.isArray(pts) && pts.length >= 2) {
+      activeRoutePoints = pts.map((p) => ({ x: p.x, z: p.z }));
+    }
   },
   onModalVisibilityChange: (open) => {
     modalOpen = open || multiplayer.isModalOpen() || stationeryModalOpen || canteenModalOpen || submissionModalOpen || Boolean(miniGames?.isModalOpen());
@@ -5146,7 +5203,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (minimap.isOpen()) {
-    if (e.code === 'Escape' || e.code === 'KeyN') {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      minimap.handleEscape();
+    } else if (e.code === 'KeyN') {
       e.preventDefault();
       minimap.close();
     }
