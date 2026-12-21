@@ -336,12 +336,22 @@ export function createBrimsFountain(radius = 5.4) {
     { rad: basinR * 0.74, h: 0.24, y: 0.89 },
     { rad: basinR * 0.58, h: 0.24, y: 1.13 },
   ];
+  const navyAccentMat = new THREE.MeshStandardMaterial({ color: 0x1e2b6b, roughness: 0.42, metalness: 0.12 });
   for (const t of tiers) {
     const step = new THREE.Mesh(new THREE.CylinderGeometry(t.rad, t.rad + 0.06, t.h, 36), tileMat);
     step.position.y = t.y;
     step.castShadow = true;
     step.receiveShadow = true;
     group.add(step);
+
+    // Subtle dark-navy mosaic accent strip radial dashes matching real-life BRIMS fountain
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + 0.4;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.42, t.h + 0.01, 0.24), navyAccentMat);
+      band.position.set(Math.cos(a) * (t.rad - 0.06), t.y + 0.006, Math.sin(a) * (t.rad - 0.06));
+      band.rotation.y = -a + Math.PI / 2;
+      group.add(band);
+    }
   }
 
   // Three iconic fluted slanted monolith drums with bright blue mosaic tops
@@ -562,24 +572,36 @@ export function createBrimsEntrance() {
   canopy.castShadow = true;
   group.add(canopy);
 
-  // Left-Side 2-Story Open Skybridge / Walkway Gallery (matching left of ref.png)
-  for (const wx of [-10.6, -13.4, -16.2]) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.48, 7.6, 0.48), whiteMat);
-    col.position.set(wx, 3.8, 1.2);
-    col.castShadow = true;
-    group.add(col);
-  }
-  for (const gy of [3.9, 7.0]) {
-    const spandrel = new THREE.Mesh(new THREE.BoxGeometry(8.8, 1.05, 0.36), greenBandMat);
-    spandrel.position.set(-12.4, gy, 1.2);
-    spandrel.castShadow = true;
-    group.add(spandrel);
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.25, 3.2), whiteMat);
-    slab.position.set(-12.4, gy - 0.52, -0.2);
-    group.add(slab);
+  // Matching Left & Right 2-Story Open Concrete-Frame Colonnade Galleries (matching real Photos 1 & 2!)
+  const slatMat = new THREE.MeshStandardMaterial({ color: 0x2a3136, roughness: 0.72, metalness: 0.35 });
+  for (const side of [-1, 1]) {
+    const cols = side < 0 ? [-10.6, -13.4, -16.2] : [10.6, 13.4, 16.0];
+    const centerSpanX = side < 0 ? -12.4 : 12.2;
+    const spanW = 8.6;
+    for (const wx of cols) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.48, 7.6, 0.48), whiteMat);
+      col.position.set(wx, 3.8, 1.2);
+      col.castShadow = true;
+      group.add(col);
+    }
+    for (const gy of [3.9, 7.0]) {
+      const spandrel = new THREE.Mesh(new THREE.BoxGeometry(spanW, 1.05, 0.36), greenBandMat);
+      spandrel.position.set(centerSpanX, gy, 1.2);
+      spandrel.castShadow = true;
+      group.add(spandrel);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.25, 3.2), whiteMat);
+      slab.position.set(centerSpanX, gy - 0.52, -0.2);
+      group.add(slab);
+    }
+    // Subtle dark horizontal louvers/railings inside the 1st-floor gallery opening
+    for (const ry of [4.85, 5.25, 5.65]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(spanW - 0.8, 0.055, 0.06), slatMat);
+      rail.position.set(centerSpanX, ry, 1.02);
+      group.add(rail);
+    }
   }
 
-  // Tall Lush Ashoka Trees flanking the portico
+  // Tall Lush Ashoka Trees flanking the portico (Photo 1 & Photo 2 iconic silhouette)
   const leftAshoka = createAshokaTree(10.8);
   leftAshoka.position.set(-8.6, 0, 3.7);
   group.add(leftAshoka);
@@ -588,7 +610,11 @@ export function createBrimsEntrance() {
   rightAshoka.position.set(8.6, 0, 3.7);
   group.add(rightAshoka);
 
-  // Left-courtyard curved green mesh planter + NCC / Noticeboards
+  const rightOuterAshoka = createAshokaTree(10.2);
+  rightOuterAshoka.position.set(13.6, 0, 3.9);
+  group.add(rightOuterAshoka);
+
+  // Left-courtyard curved green mesh planter fence
   const leftGardenFence = new THREE.Mesh(
     new THREE.CylinderGeometry(2.4, 2.4, 0.9, 18, 1, true, 0, Math.PI * 0.9),
     new THREE.MeshStandardMaterial({ color: 0x2e6b34, roughness: 0.85, side: THREE.DoubleSide })
@@ -598,44 +624,201 @@ export function createBrimsEntrance() {
   group.add(leftGardenFence);
 
   const totemMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
-  const redBoard = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 });
-  const blueBoard = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7 });
-  const greenBoard = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.7 });
 
-  for (const [sx, sz, b1, b2] of [
-    [-11.8, 5.2, greenBoard, totemMat],
-    [-9.5, 5.2, blueBoard, redBoard],
-    [7.8, 5.2, blueBoard, redBoard],
-  ]) {
+  // Helper to paint real NCC / campus pill banners onto totem boards
+  function makePillTexture(bg, text, sub = '', fg = '#ffffff') {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 504, 120);
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.fillText(text, 256, sub ? 46 : 64);
+    if (sub) {
+      ctx.font = 'bold 26px system-ui, sans-serif';
+      ctx.fillText(sub, 256, 90);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  function makeArchHeaderTexture(title, sub) {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 512, 256);
+    ctx.strokeStyle = '#b91c1c';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(256, 250, 232, Math.PI, 0);
+    ctx.stroke();
+    ctx.fillStyle = '#1e3a8a';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText(title, 256, 128);
+    ctx.fillStyle = '#b91c1c';
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.fillText(sub, 256, 204);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  const leftArchTex = makeArchHeaderTexture('K.G. JOSHI & N.G. BEDEKAR', 'NATIONAL CADET CORPS');
+  const rightArchTex = makeArchHeaderTexture("VPM'S THANE", 'NCC UNIT');
+  const leftBar1Mat = new THREE.MeshStandardMaterial({
+    map: makePillTexture('#1e3a8a', '1 MAH. NAVAL UNIT NCC', "MUMBAI 'B'"),
+    roughness: 0.62,
+  });
+  const leftBar2Mat = new THREE.MeshStandardMaterial({
+    map: makePillTexture('#c2410c', '1 MAH. ARMY GIRLS BN. NCC', "MUMBAI 'B'"),
+    roughness: 0.62,
+  });
+  const rightBar1Mat = new THREE.MeshStandardMaterial({
+    map: makePillTexture('#b91c1c', '1 MAH. BN. NCC', "MUMBAI 'B'"),
+    roughness: 0.62,
+  });
+  const rightBar2Mat = new THREE.MeshStandardMaterial({
+    map: makePillTexture('#b91c1c', 'ASC THANE', 'NCC ARMY BOYS'),
+    roughness: 0.62,
+  });
+
+  function buildNccTotem(sx, sz, archTex, mat1, mat2) {
     const totem = new THREE.Group();
     totem.position.set(sx, 0, sz);
-    for (const px of [-0.55, 0.55]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8), totemMat);
-      post.position.set(px, 1.1, 0);
+    for (const px of [-0.58, 0.58]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.35, 8), totemMat);
+      post.position.set(px, 1.18, 0);
       totem.add(post);
     }
+    const archMat = new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.65 });
     const cap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.65, 0.65, 0.12, 16, 1, false, 0, Math.PI),
-      totemMat
+      new THREE.CylinderGeometry(0.72, 0.72, 0.1, 20, 1, false, 0, Math.PI),
+      [totemMat, archMat, archMat]
     );
     cap.rotation.z = Math.PI / 2;
     cap.rotation.y = Math.PI / 2;
-    cap.position.set(0, 2.0, 0);
+    cap.position.set(0, 2.02, 0);
     totem.add(cap);
 
-    const sign1 = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.34, 0.1), b1);
-    sign1.position.set(0, 1.6, 0.04);
+    const sign1 = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.36, 0.09), mat1);
+    sign1.position.set(0, 1.62, 0.04);
     totem.add(sign1);
-    const sign2 = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.34, 0.1), b2);
-    sign2.position.set(0, 1.15, 0.04);
+    const sign2 = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.36, 0.09), mat2);
+    sign2.position.set(0, 1.16, 0.04);
     totem.add(sign2);
     group.add(totem);
   }
 
-  // Subtle architectural foyer & step light (lights up statue & memorial wall nicely at Evening!)
-  const foyerLight = new THREE.PointLight(0xffe4b5, 2.2, 18, 1.6);
+  // Exact real-life NCC totem placement flanking BRIMS stairs (Photo 1 LEFT + Photo 2 RIGHT)
+  buildNccTotem(-9.5, 5.2, leftArchTex, leftBar1Mat, leftBar2Mat);
+  buildNccTotem(8.4, 5.2, rightArchTex, rightBar1Mat, rightBar2Mat);
+
+  // Small blue directional tripod sign left of stairs ("DR. V.N. BEDEKAR ... Bldg. No. 4 ->", Photo 1!)
+  const dirTex = createBannerTexture({
+    width: 512,
+    height: 256,
+    bg: '#1d75bd',
+    border: '#e0f2fe',
+    lines: [
+      { text: 'DR. V.N. BEDEKAR INSTITUTE', color: '#ffffff', font: 'bold 26px system-ui, sans-serif', y: 66 },
+      { text: 'OF MANAGEMENT STUDIES', color: '#e0f2fe', font: 'bold 22px system-ui, sans-serif', y: 112 },
+      { text: 'Bldg. No. 4  →', color: '#fef08a', font: 'bold 34px system-ui, sans-serif', y: 184 },
+    ],
+  });
+  const dirStand = new THREE.Group();
+  dirStand.position.set(-11.8, 0, 5.4);
+  const dirLegMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.65 });
+  for (const lx of [-0.45, 0.45]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.18, 6), dirLegMat);
+    leg.position.set(lx, 0.59, 0);
+    dirStand.add(leg);
+  }
+  const dirBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.18, 0.68, 0.06),
+    new THREE.MeshStandardMaterial({ map: dirTex, roughness: 0.6 })
+  );
+  dirBoard.position.set(0, 1.16, 0.02);
+  dirStand.add(dirBoard);
+  group.add(dirStand);
+
+  // Iconic "जन गण मन" (National Anthem) slanted white standee beside bottom-left stairs (Photo 1!)
+  const anthemTex = createBannerTexture({
+    width: 384,
+    height: 512,
+    bg: '#f8fafc',
+    border: '#0d9488',
+    lines: [
+      { text: 'जन गण मन', color: '#0f766e', font: 'bold 46px system-ui, sans-serif', y: 88 },
+      { text: 'अधिनायक जय हे', color: '#334155', font: 'bold 22px system-ui, sans-serif', y: 164 },
+      { text: 'भारत भाग्य विधाता', color: '#334155', font: 'bold 22px system-ui, sans-serif', y: 208 },
+      { text: 'जय हे · जय हे · जय हे', color: '#15803d', font: 'bold 22px system-ui, sans-serif', y: 310 },
+    ],
+  });
+  const anthemBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.22, 1.65, 0.09),
+    new THREE.MeshStandardMaterial({ map: anthemTex, roughness: 0.62 })
+  );
+  anthemBoard.position.set(-7.9, 0.92, 6.2);
+  anthemBoard.rotation.x = -0.14;
+  group.add(anthemBoard);
+
+  // Rustic wooden picnic table in right courtyard between fountain & right passage (Photo 2!)
+  const picnicWoodMat = new THREE.MeshStandardMaterial({ color: 0x8b6240, roughness: 0.86 });
+  const picnic = new THREE.Group();
+  picnic.position.set(5.2, 0, 7.2);
+  const topPlank = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.92), picnicWoodMat);
+  topPlank.position.y = 0.74;
+  picnic.add(topPlank);
+  for (const bz of [-0.7, 0.7]) {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.07, 0.34), picnicWoodMat);
+    bench.position.set(0, 0.44, bz);
+    picnic.add(bench);
+  }
+  for (const lx of [-0.78, 0.78]) {
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.84, 0.1), picnicWoodMat);
+    legL.position.set(lx, 0.38, -0.35);
+    legL.rotation.x = 0.25;
+    const legR = legL.clone();
+    legR.position.z = 0.35;
+    legR.rotation.x = -0.25;
+    picnic.add(legL, legR);
+  }
+  group.add(picnic);
+
+  // Cylindrical green campus dustbin beside right column (Photo 2!)
+  const bin = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.2, 0.68, 12),
+    new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.78 })
+  );
+  bin.position.set(10.1, 0.34, 4.4);
+  group.add(bin);
+
+  // Parked black motorcycle left of North passage (Photo 1!)
+  const bike = createScooter(0x18181b);
+  bike.position.set(-14.6, 0, 4.8);
+  bike.rotation.y = 0.28;
+  group.add(bike);
+
+  // Warm architectural foyer light + subtle under-gallery passage lights (Evening/Night visibility)
+  const foyerLight = new THREE.PointLight(0xffe4b5, 2.4, 20, 1.6);
   foyerLight.position.set(0, 6.2, 0.8);
   group.add(foyerLight);
+  for (const px of [-12.2, 12.2]) {
+    const pl = new THREE.PointLight(0xffe9c2, 1.8, 14, 1.6);
+    pl.position.set(px, 3.1, -0.5);
+    group.add(pl);
+  }
 
   batchGroupMeshes(group);
   return group;
