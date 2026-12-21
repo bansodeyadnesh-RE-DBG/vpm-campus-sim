@@ -2532,12 +2532,12 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
     new THREE.Vector3(rb.cx, 3.0, rb.cz),
     new THREE.Vector3(inwardX, 0, inwardZ)
   );
-  const brimsMesh = clickableBuildings.find((m) => m.userData.id === 'way/352965428');
-  const hits = probeRay.intersectObjects(brimsMesh ? [brimsMesh] : clickableBuildings, false);
+  const brimsMeshes = clickableBuildings.filter((m) => m.userData.id === 'way/352965428');
+  const hits = probeRay.intersectObjects(brimsMeshes.length ? brimsMeshes : clickableBuildings, false);
   const brimsDist =
     hits.length > 0 && hits[0].distance < 45
-      ? Math.max(rb.innerR + 7.5, hits[0].distance - 0.6)
-      : rb.innerR + 14;
+      ? Math.max(rb.innerR + 6.5, hits[0].distance - 1.4)
+      : rb.innerR + 12.5;
 
   const brimsPos = LANDMARK_OVERRIDES.brimsEntrance || {
     x: rb.cx + inwardX * brimsDist,

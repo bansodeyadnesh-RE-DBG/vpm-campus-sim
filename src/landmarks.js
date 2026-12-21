@@ -437,11 +437,20 @@ export function createBrimsEntrance() {
   const statueHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), goldMat);
   statueHead.position.set(0, totalRise + 1.9, 0.16);
   group.add(statueHead);
+  // Subtle marigold garland matching real-life photo
+  const garland = new THREE.Mesh(
+    new THREE.TorusGeometry(0.19, 0.045, 6, 12, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.72 })
+  );
+  garland.position.set(0, totalRise + 1.66, 0.30);
+  garland.rotation.z = Math.PI;
+  garland.rotation.x = -0.3;
+  group.add(garland);
 
-  // Portico Main Piers
+  // Portico Main Piers (bold clean white monumental frame!)
   for (const sx of [-7.4, 7.4]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(1.4, 11.4, 3.6), whiteMat);
-    pier.position.set(sx, 5.7, -0.2);
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(1.55, 11.4, 3.8), whiteMat);
+    pier.position.set(sx, 5.7, -0.1);
     pier.castShadow = true;
     pier.receiveShadow = true;
     group.add(pier);
@@ -526,6 +535,16 @@ export function createBrimsEntrance() {
   );
   marathiSign.position.set(0, 10.75, 1.57);
   group.add(marathiSign);
+
+  // Iconic small hanging brass bell underneath the upper gallery beam (from real photo!)
+  const bellWire = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.65, 6), steelMat);
+  bellWire.position.set(0, 9.7, 0.9);
+  const bellBody = new THREE.Mesh(
+    new THREE.ConeGeometry(0.16, 0.24, 12),
+    new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.72, roughness: 0.3 })
+  );
+  bellBody.position.set(0, 9.3, 0.9);
+  group.add(bellWire, bellBody);
 
   // Elevated Curved Steel-Truss Barrel Canopy ABOVE the upper beam (matching ref.png!)
   const canopyCenterY = 2.6;
