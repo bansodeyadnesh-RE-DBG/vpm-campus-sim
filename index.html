@@ -1058,13 +1058,13 @@
       body.clean-hud #controls,
       body.clean-hud #mobileQuickBar,
       body.clean-hud #inventoryBar,
-      body.clean-hud #miniRadar,
       body.clean-hud #questHud {
         display: none !important;
       }
       body.modal-open #inventoryBar,
       body.modal-open #chatCornerBtn,
-      body.modal-open #mpChat {
+      body.modal-open #mpChat,
+      body.modal-open #miniRadar {
         display: none !important;
       }
       #mobileHudRestoreBtn {
@@ -1589,14 +1589,16 @@
         position: fixed;
         bottom: 12px;
         right: 12px;
-        width: 142px;
-        height: 118px;
+        width: 148px;
+        height: 122px;
         border-radius: 12px;
-        border: 1.5px solid rgba(148, 163, 184, 0.35);
-        background: rgba(15, 23, 42, 0.9);
+        border: 1.5px solid rgba(148, 163, 184, 0.42);
+        background: rgba(15, 23, 42, 0.88);
         overflow: hidden;
         cursor: pointer;
         z-index: 14;
+        pointer-events: auto;
+        touch-action: manipulation;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
       }
       #miniRadarCanvas { width: 100%; height: 100%; display: block; }
@@ -1610,8 +1612,61 @@
         text-shadow: 0 1px 2px #000;
         pointer-events: none;
       }
+      body.touch-device #miniRadar {
+        top: calc(max(8px, env(safe-area-inset-top)) + 42px);
+        left: max(8px, env(safe-area-inset-left));
+        bottom: auto;
+        right: auto;
+        width: 94px;
+        height: 78px;
+        border-radius: 10px;
+        border-width: 1.2px;
+        opacity: 0.92;
+      }
+      body.touch-device:not(.clean-hud) #miniRadar {
+        top: calc(max(8px, env(safe-area-inset-top)) + 68px);
+      }
+      body.touch-device #miniRadarLabel {
+        font-size: 8.5px;
+        bottom: 2px;
+        left: 5px;
+      }
+      body.touch-device .radar-key-hint { display: none; }
       @media (hover: none) and (pointer: coarse), (max-width: 900px) {
-        #miniRadar { display: none !important; }
+        #miniRadar {
+          top: calc(max(8px, env(safe-area-inset-top)) + 42px);
+          left: max(8px, env(safe-area-inset-left));
+          bottom: auto;
+          right: auto;
+          width: 94px;
+          height: 78px;
+          border-radius: 10px;
+          border-width: 1.2px;
+          opacity: 0.92;
+        }
+        body:not(.clean-hud) #miniRadar {
+          top: calc(max(8px, env(safe-area-inset-top)) + 68px);
+        }
+        #miniRadarLabel {
+          font-size: 8.5px;
+          bottom: 2px;
+          left: 5px;
+        }
+        .radar-key-hint { display: none; }
+        body:not(.clean-hud) #mobileQuickBar {
+          max-width: calc(100vw - 118px);
+        }
+      }
+      @media (orientation: landscape) and (max-height: 500px) {
+        #miniRadar {
+          top: calc(max(6px, env(safe-area-inset-top)) + 40px);
+          left: max(8px, env(safe-area-inset-left));
+          width: 98px;
+          height: 80px;
+        }
+        body:not(.clean-hud) #miniRadar {
+          top: calc(max(6px, env(safe-area-inset-top)) + 66px);
+        }
       }
       #minimapModal {
         position: fixed;
@@ -2023,7 +2078,7 @@
     <div id="questHud" aria-live="polite"></div>
     <div id="miniRadar" title="Open Campus Map & Fast Travel [N]">
       <canvas id="miniRadarCanvas" width="142" height="118"></canvas>
-      <span id="miniRadarLabel">🗺 Map [N]</span>
+      <span id="miniRadarLabel">🗺 Map<span class="radar-key-hint"> [N]</span></span>
     </div>
     <div id="emoteBar" aria-label="Quick emotes">
       <button class="emote-btn" type="button" data-emote="wave">👋 Wave</button>

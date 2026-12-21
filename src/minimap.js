@@ -1061,7 +1061,7 @@ export function createMinimapSystem({
       if (now - lastDrawAt < 48) return;
       lastDrawAt = now;
       if (isOpen) drawFullMap();
-      if (radarEl && !document.body.classList.contains('clean-hud')) {
+      if (radarEl && !document.body.classList.contains('modal-open')) {
         drawZoomedRadar();
       }
     },
