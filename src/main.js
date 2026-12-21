@@ -672,9 +672,84 @@ function createGlowHaloMaterial(initialColor = 0xffb347) {
     depthTest: true,
   });
 }
-const lampHaloMat = createGlowHaloMaterial(0xffd594);
+const lampHaloMat = createGlowHaloMaterial(0xffb866);
 const sportsHaloMat = createGlowHaloMaterial(0xffc36a);
+function createGroundLightPoolTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0.0, 'rgba(255, 224, 170, 0.95)');
+  g.addColorStop(0.28, 'rgba(255, 190, 108, 0.58)');
+  g.addColorStop(0.62, 'rgba(255, 150, 68, 0.2)');
+  g.addColorStop(1.0, 'rgba(255, 120, 40, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const lampPoolTex = createGroundLightPoolTexture();
+const lampPoolMat = new THREE.MeshBasicMaterial({
+  map: lampPoolTex,
+  color: new THREE.Color(0xffb866),
+  transparent: true,
+  opacity: 0.0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+const lampConeMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uColor: { value: new THREE.Color(0xffb866) },
+    uOpacity: { value: 0.0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    varying vec3 vNormal;
+    varying vec3 vViewDir;
+    void main() {
+      vUv = uv;
+      vec4 mvPos = vec4(position, 1.0);
+      #ifdef USE_INSTANCING
+        mvPos = instanceMatrix * mvPos;
+      #endif
+      mvPos = modelViewMatrix * mvPos;
+      gl_Position = projectionMatrix * mvPos;
+      vec3 n = normal;
+      #ifdef USE_INSTANCING
+        mat3 m = mat3(instanceMatrix);
+        n = m * n;
+      #endif
+      vNormal = normalize(normalMatrix * n);
+      vViewDir = normalize(-mvPos.xyz);
+    }
+  `,
+  fragmentShader: `
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    varying vec2 vUv;
+    varying vec3 vNormal;
+    varying vec3 vViewDir;
+    void main() {
+      float edge = abs(dot(normalize(vNormal), normalize(vViewDir)));
+      float vert = smoothstep(0.0, 0.45, vUv.y) * smoothstep(1.0, 0.88, vUv.y) * (0.28 + 0.72 * vUv.y);
+      float a = pow(edge, 1.35) * vert * uOpacity;
+      gl_FragColor = vec4(uColor * a, a);
+    }
+  `,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
 let lampHaloInst = null;
+let lampPoolInst = null;
+let lampConeInst = null;
+const sanctuaryPoolMeshes = [];
+const playerMoonRim = new THREE.PointLight(0x8ab4ff, 0, 7.5, 1.6);
+scene.add(playerMoonRim);
 const foliageGroups = [];
 const sportsHaloMeshes = [];
 const campusLampLights = [];
@@ -3023,6 +3098,22 @@ function populateEnvironment() {
     lampHaloInst = new THREE.InstancedMesh(lampHaloMesh, lampHaloMat, validLamps.length);
     lampHaloInst.frustumCulled = false;
     lampHaloInst.visible = false;
+
+    lampPoolInst = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(17.5, 17.5),
+      lampPoolMat,
+      validLamps.length
+    );
+    lampPoolInst.frustumCulled = false;
+    lampPoolInst.visible = false;
+
+    lampConeInst = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.28, 4.9, 5.4, 12, 1, true),
+      lampConeMat,
+      validLamps.length
+    );
+    lampConeInst.frustumCulled = false;
+    lampConeInst.visible = false;
     poleInst.castShadow = !isMobileDevice;
 
     validLamps.forEach((l, idx) => {
@@ -3036,18 +3127,29 @@ function populateEnvironment() {
       dummy.updateMatrix();
       bulbInst.setMatrixAt(idx, dummy.matrix);
       lampHaloInst.setMatrixAt(idx, dummy.matrix);
-    });
-    scene.add(poleInst, bulbInst, lampHaloInst);
 
-    const lightCount = Math.min(isMobileDevice ? 6 : 10, validLamps.length);
+      dummy.position.set(l.x, 0.08, l.z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.updateMatrix();
+      lampPoolInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(l.x, 2.78, l.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      lampConeInst.setMatrixAt(idx, dummy.matrix);
+    });
+    scene.add(poleInst, bulbInst, lampHaloInst, lampPoolInst, lampConeInst);
+
+    // Register virtual PointLight per streetlamp (capped dynamically by buildDynamicPointLightPool!)
+    const lightCount = Math.min(isMobileDevice ? 22 : 40, validLamps.length);
     for (let i = 0; i < lightCount; i++) {
       const lampIndex =
         lightCount === 1
           ? 0
           : Math.round((i * (validLamps.length - 1)) / (lightCount - 1));
       const lamp = validLamps[lampIndex];
-      const light = new THREE.PointLight(0xffa73b, 0, 38, 1.55);
-      light.position.set(lamp.x, 4.9, lamp.z);
+      const light = new THREE.PointLight(0xffb35c, 0, 34, 1.4);
+      light.position.set(lamp.x, 5.0, lamp.z);
       scene.add(light);
       campusLampLights.push(light);
     }
@@ -3502,6 +3604,29 @@ async function loadCampus() {
   scene.add(allRoofsGroup);
 
   populateEnvironment();
+  // Add soft warm sanctuary ground spill pools at Gate 1, Cafe, Canteen & Stationery
+  const sanctuarySpots = [];
+  if (teleportPoints.gate1) {
+    const g1Dx = teleportPoints.gate1.lookX - teleportPoints.gate1.x;
+    const g1Dz = teleportPoints.gate1.lookZ - teleportPoints.gate1.z;
+    const g1Len = Math.hypot(g1Dx, g1Dz) || 1;
+    sanctuarySpots.push({
+      x: teleportPoints.gate1.x + (g1Dx / g1Len) * 6.5,
+      z: teleportPoints.gate1.z + (g1Dz / g1Len) * 6.5,
+      size: 24,
+    });
+  }
+  if (teleportPoints.cafe) sanctuarySpots.push({ x: teleportPoints.cafe.x, z: teleportPoints.cafe.z, size: 28 });
+  if (teleportPoints.canteen) sanctuarySpots.push({ x: teleportPoints.canteen.x, z: teleportPoints.canteen.z, size: 34 });
+  if (teleportPoints.stationery) sanctuarySpots.push({ x: teleportPoints.stationery.x, z: teleportPoints.stationery.z, size: 20 });
+  for (const sp of sanctuarySpots) {
+    const spill = new THREE.Mesh(new THREE.PlaneGeometry(sp.size, sp.size), lampPoolMat);
+    spill.rotation.x = -Math.PI / 2;
+    spill.position.set(sp.x, 0.085, sp.z);
+    spill.visible = false;
+    scene.add(spill);
+    sanctuaryPoolMeshes.push(spill);
+  }
   applyTimeOfDay(timeIndex, true);
   buildDynamicPointLightPool();
   graphicsController.applyCurrent();
@@ -3687,14 +3812,29 @@ function syncSceneFromTimeState() {
   lampBulbMat.emissive.copy(currentTimeState.lampColor);
   lampBulbMat.emissiveIntensity = currentTimeState.lampGlow * gScale;
   lampHaloMat.uniforms.uColor.value.copy(currentTimeState.lampColor);
-  const haloOpacity = Math.min(0.42, Math.max(0, (currentTimeState.lampGlow * gScale - 0.15) * 0.32));
+  const haloOpacity = Math.min(0.55, Math.max(0, (currentTimeState.lampGlow * gScale - 0.15) * 0.34));
   lampHaloMat.uniforms.uOpacity.value = haloOpacity;
   if (lampHaloInst) lampHaloInst.visible = haloOpacity > 0.015;
+
+  const poolOpacity = Math.min(0.28, Math.max(0, (currentTimeState.lampGlow * gScale - 0.25) * 0.17));
+  lampPoolMat.color.copy(currentTimeState.lampColor);
+  lampPoolMat.opacity = poolOpacity;
+  if (lampPoolInst) lampPoolInst.visible = poolOpacity > 0.015;
+  for (const sp of sanctuaryPoolMeshes) sp.visible = poolOpacity > 0.015;
+
+  const coneOpacity = Math.min(0.14, Math.max(0, (currentTimeState.lampGlow * gScale - 0.35) * 0.085));
+  lampConeMat.uniforms.uColor.value.copy(currentTimeState.lampColor);
+  lampConeMat.uniforms.uOpacity.value = coneOpacity;
+  if (lampConeInst) lampConeInst.visible = coneOpacity > 0.01;
 
   for (const light of campusLampLights) {
     light.color.copy(currentTimeState.lampColor);
     light.intensity = currentTimeState.pathLightIntensity * gScale;
   }
+
+  // Subtle cool moon rim light on player only during very dark night so avatar silhouette stays readable
+  const nightDarkness = Math.max(0, Math.min(1, (0.35 - currentTimeState.hemiIntensity) / 0.24));
+  playerMoonRim.intensity = nightDarkness * 0.9;
 
   sportsFloodlightMat.emissive.copy(currentTimeState.lampColor);
   sportsFloodlightMat.emissiveIntensity = currentTimeState.sportsLampGlow * gScale;
@@ -3708,15 +3848,15 @@ function syncSceneFromTimeState() {
   }
 
   if (bistroSystem) {
-    const nightFactor = Math.min(1, (currentTimeState.windowGlow / 0.95) * gScale);
+    const nightFactor = Math.min(1.35, (currentTimeState.windowGlow / 0.58) * gScale);
     bistroSystem.updateLighting(nightFactor, currentTimeState.lampColor);
   }
   stationerySystem?.updateLighting(
-    Math.min(1, (currentTimeState.windowGlow / 0.9) * gScale),
+    Math.min(1.25, (currentTimeState.windowGlow / 0.58) * gScale),
     currentTimeState.lampColor
   );
 
-  const polyNightFactor = Math.min(1, (currentTimeState.windowGlow / 0.9) * gScale);
+  const polyNightFactor = Math.min(1.0, (currentTimeState.windowGlow / 0.65) * gScale);
   polytechnicFrontageLighting?.(polyNightFactor, currentTimeState.lampColor);
   polytechnicInteriorSystem?.updateLighting(polyNightFactor, currentTimeState.lampColor);
 
@@ -5445,6 +5585,7 @@ function buildDynamicPointLightPool() {
     if (obj.isPointLight) found.push(obj);
   });
   for (const light of found) {
+    if (light === playerMoonRim) continue;
     const worldPos = new THREE.Vector3();
     light.getWorldPosition(worldPos);
     const ancestors = [];
@@ -5764,6 +5905,7 @@ function animate() {
   }
   updateMouseLook(dt);
   updatePlayer(dt);
+  playerMoonRim.position.set(player.position.x, player.position.y + 3.2, player.position.z + 1.8);
   if (emoteTimer > 0) {
     emoteTimer = Math.max(0, emoteTimer - dt);
     if (activeEmote === 'wave') {
