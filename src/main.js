@@ -3748,6 +3748,116 @@ let campusMapPins = [];
 const coffeeSteamParticles = [];
 const stationeryBag = [];
 
+// --- 3D Glittery Waypoint Path & Beacon Pillar ---
+const sparkleTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.32, 'rgba(254,240,138,0.9)');
+  g.addColorStop(0.65, 'rgba(56,189,248,0.35)');
+  g.addColorStop(1, 'rgba(56,189,248,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+
+const WP_GLITTER_COUNT = 22;
+const wpGlitterSprites = [];
+const wpGroup = new THREE.Group();
+wpGroup.visible = false;
+for (let i = 0; i < WP_GLITTER_COUNT; i++) {
+  const spMat = new THREE.SpriteMaterial({
+    map: sparkleTex,
+    color: i % 2 === 0 ? 0xfef08a : 0x7dd3fc,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sp = new THREE.Sprite(spMat);
+  sp.scale.setScalar(0.62);
+  wpGroup.add(sp);
+  wpGlitterSprites.push(sp);
+}
+const wpBeacon = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.18, 0.58, 16, 12, 1, true),
+  new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.32,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+);
+wpBeacon.position.y = 8;
+wpGroup.add(wpBeacon);
+const wpGroundRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.9, 1.35, 24),
+  new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+);
+wpGroundRing.rotation.x = -Math.PI / 2;
+wpGroundRing.position.y = 0.14;
+wpGroup.add(wpGroundRing);
+scene.add(wpGroup);
+let activeWaypoint = null;
+
+function setWorldWaypoint(wp) {
+  activeWaypoint = wp;
+  wpGroup.visible = Boolean(wp);
+  if (wp) {
+    wpBeacon.position.set(wp.x, 8, wp.z);
+    wpGroundRing.position.set(wp.x, 0.14, wp.z);
+    showCoffeeToast(`✨ Path marked to ${wp.label}!`);
+  }
+}
+
+function updateWorldWaypoint(tSec) {
+  if (!activeWaypoint) return;
+  const dx = activeWaypoint.x - player.position.x;
+  const dz = activeWaypoint.z - player.position.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 3.6) {
+    const arrived = activeWaypoint.label;
+    activeWaypoint = null;
+    wpGroup.visible = false;
+    minimap?.clearWaypoint?.(false);
+    audio.playReward();
+    showCoffeeToast(`🎯 Arrived at ${arrived}!`);
+    return;
+  }
+
+  const pulse = 1 + Math.sin(tSec * 5.2) * 0.18;
+  wpGroundRing.scale.setScalar(pulse);
+  wpBeacon.material.opacity = 0.24 + 0.12 * Math.sin(tSec * 4.0);
+
+  for (let i = 0; i < WP_GLITTER_COUNT; i++) {
+    const phase = ((i / WP_GLITTER_COUNT) + tSec * 0.34) % 1;
+    const x = player.position.x + dx * phase;
+    const z = player.position.z + dz * phase;
+    const sway = Math.sin(tSec * 3.8 + i * 1.3) * 0.22;
+    const px = -dz / dist;
+    const pz = dx / dist;
+    const sp = wpGlitterSprites[i];
+    sp.position.set(x + px * sway, 0.38 + Math.abs(Math.sin(tSec * 4.6 + i * 0.9)) * 0.36, z + pz * sway);
+    const sz = (0.42 + 0.38 * Math.sin(tSec * 8 + i * 1.7)) * Math.min(1, phase * 5);
+    sp.scale.setScalar(Math.max(0.18, sz));
+    sp.material.opacity = (0.45 + 0.55 * Math.sin(tSec * 6.5 + i * 2.1)) * Math.min(1, (1 - phase) * 6 + 0.2);
+  }
+}
+
 const currentTimeState = {
   skyTop: new THREE.Color(),
   skyMid: new THREE.Color(),
@@ -4179,12 +4289,15 @@ const minimap = createMinimapSystem({
   getQuestMarkers: () => quests.getActiveMarkers(),
   onFastTravel: (pin) => {
     if (miniGames?.isTeleportBlocked?.()) {
-      showCoffeeToast('🚫 Fast travel disabled during active Hide & Seek!');
+      showCoffeeToast('🚫 Fast travel disabled during active mini-games!');
       return false;
     }
     teleportTo(pin, { force: true });
     showCoffeeToast(`🗺 Fast traveled to ${pin.label}`);
     return true;
+  },
+  onWaypointChange: (wp) => {
+    setWorldWaypoint(wp);
   },
   onModalVisibilityChange: (open) => {
     modalOpen = open || multiplayer.isModalOpen() || stationeryModalOpen || canteenModalOpen || submissionModalOpen || Boolean(miniGames?.isModalOpen());
@@ -5982,6 +6095,7 @@ function animate() {
     }
   }
   updateCoffeeSteam(dt);
+  updateWorldWaypoint(skyUniforms.time.value);
   updateThrownProps(dt);
   multiplayer.update(dt);
   miniGames.update(dt);

@@ -546,7 +546,11 @@ export function createMiniGamesManager({
   }
 
   function isTeleportBlocked() {
+    if (soloMode === 'ai_seeker' || soloMode === 'ai_hiders' || soloMode === 'ai_penalty') return true;
     const selfId = getSelfId();
+    if (fbState.phase === 'playing' && fbState.teams?.[selfId] && fbState.teams[selfId] !== 'spec') {
+      return true;
+    }
     if (hsState.phase !== 'hiding' && hsState.phase !== 'seeking') return false;
     return hsState.participants.includes(selfId) && !hsState.caughtIds.includes(selfId);
   }

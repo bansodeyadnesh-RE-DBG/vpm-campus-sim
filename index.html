@@ -1932,7 +1932,9 @@
         <div class="minimap-body">
           <canvas id="minimapCanvas" width="560" height="460"></canvas>
           <div>
-            <p style="font-size:11.5px; color:#cbd5e1; margin-bottom:8px;">Click a pin or button to fast travel:</p>
+            <p id="minimapWpStatus" style="font-size:11px; color:#fde68a; margin-bottom:6px; line-height:1.35;">Click anywhere on the map to place a glittery path marker.</p>
+            <button id="minimapClearWpBtn" class="mg-btn" type="button" style="width:100%; margin-bottom:9px; font-size:11px;" disabled>Clear Marker</button>
+            <p style="font-size:11px; color:#cbd5e1; margin-bottom:6px;">Fast travel to landmark:</p>
             <div id="minimapPinsList"></div>
           </div>
         </div>
