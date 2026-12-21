@@ -1058,7 +1058,8 @@
       body.clean-hud #controls,
       body.clean-hud #mobileQuickBar,
       body.clean-hud #inventoryBar,
-      body.clean-hud #questHud {
+      body.clean-hud #questHud,
+      body:not(.show-control-guide) #controls {
         display: none !important;
       }
       body.modal-open #inventoryBar,
@@ -2006,7 +2007,7 @@
       }
     </style>
   </head>
-  <body class="clean-hud">
+  <body>
     <button id="chatCornerBtn" type="button" aria-label="Open campus chat">💬 Chat</button>
     <div id="hud">Click any building to inspect its OSM ID & copy its config snippet.</div>
     <div id="badge">
@@ -2242,6 +2243,10 @@
             <label class="gfx-check-row">
               <input id="settingFloatingChat" type="checkbox" checked />
               <span>Floating Chat Feed</span>
+            </label>
+            <label class="gfx-check-row">
+              <input id="settingControlGuide" type="checkbox" />
+              <span>Control guide</span>
             </label>
             <label class="gfx-check-row">
               <input id="settingAudioEnabled" type="checkbox" checked />

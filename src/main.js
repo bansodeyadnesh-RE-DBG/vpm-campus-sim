@@ -5270,6 +5270,25 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !freeCamMode) triggerJump();
 });
 
+// --- Control guide toggle (OFF by default, persisted in localStorage) ---
+const controlGuideToggleEl = document.getElementById('settingControlGuide');
+let showControlGuide = false;
+try {
+  showControlGuide = window.localStorage.getItem('vpm_campus_control_guide_v1') === '1';
+} catch {}
+function applyControlGuideSetting() {
+  document.body.classList.toggle('show-control-guide', showControlGuide);
+  if (controlGuideToggleEl) controlGuideToggleEl.checked = showControlGuide;
+}
+applyControlGuideSetting();
+controlGuideToggleEl?.addEventListener('change', () => {
+  showControlGuide = Boolean(controlGuideToggleEl.checked);
+  try {
+    window.localStorage.setItem('vpm_campus_control_guide_v1', showControlGuide ? '1' : '0');
+  } catch {}
+  applyControlGuideSetting();
+});
+
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
 });
