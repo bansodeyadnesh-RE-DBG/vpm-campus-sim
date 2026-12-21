@@ -27,6 +27,7 @@ import {
   createFootpathTexture,
   createBoundaryWallTexture,
   createLabelSprite,
+  createPlayerNametag,
   setTextureAnisotropy,
 } from './textures.js';
 import { batchGroupMeshes } from './meshBatcher.js';
@@ -44,10 +45,10 @@ import { createAvatar, applyAvatarSeed, setAvatarSeatedPose } from './avatar.js'
 import { createMultiplayerManager } from './multiplayer.js';
 import { createMiniGamesManager } from './miniGames.js';
 import { createMobileControls } from './mobileControls.js';
-import {
-  createGraphicsSettingsController,
-  loadSavedGraphicsConfig,
-} from './graphicsSettings.js';
+import { createGraphicsSettingsController, loadSavedGraphicsConfig } from './graphicsSettings.js';
+import { createMinimapSystem } from './minimap.js';
+import { createQuestManager } from './quests.js';
+import { createPhotoMode } from './photoMode.js';
 import {
   getLocalCacheSummary,
   clearAllLocalAssets,
@@ -2787,6 +2788,15 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
 
   buildCompoundWallChain([nwOuterCorner, nwCanalJunction, neShoreCorner], 'North Wall');
   buildCompoundWallChain(eastShorePts, 'East Thane Creek Wall');
+  if (eastShorePts.length > 0) {
+    const midShore = eastShorePts[Math.floor(eastShorePts.length / 2)];
+    teleportPoints.creekside = {
+      x: midShore.x - E.x * 6.5,
+      z: midShore.z - E.z * 6.5,
+      lookX: midShore.x + E.x * 24,
+      lookZ: midShore.z + E.z * 24,
+    };
+  }
 
   // 9. SOUTH CANAL WALL (7 — Follows the Exact Blue South Canal Bend From Gate 2 -> SE Corner!)
   const seCornerUV = toUV(seShoreCorner.x, seShoreCorner.z);
@@ -3119,7 +3129,7 @@ async function loadCampus() {
       ['wood', 'scrub'].includes(props.natural)
     ) {
       for (const poly of getPolygons(geom)) {
-        const fp = makeFootprintRecord(poly);
+        const fp = makeFootprintRecord(poly, { name: props.name || '' });
         greenFootprints.push(fp);
         const geo = new THREE.ShapeGeometry(buildShape(poly));
         geo.rotateX(-Math.PI / 2);
@@ -3517,6 +3527,37 @@ async function loadCampus() {
   updateLightPool(true);
   buildCameraOccluders();
 
+  // Push real campus.geojson data to Mini-Map & Fast-Travel Directory
+  const mapRoads = roadFeatures.map((rf) =>
+    rf.coords.map(([lon, lat]) => {
+      const m = lonLatToMeters(lon, lat);
+      return { x: m.x, z: -m.y };
+    })
+  );
+  const mapPins = [
+    teleportPoints.gate1 && { id: 'gate1', label: 'Gate 1', icon: '🚪', color: '#93c5fd', ...teleportPoints.gate1 },
+    teleportPoints.polytechnicGround && { id: 'polytechnic', label: 'Polytechnic', icon: '🏛️', color: '#fbbf24', ...teleportPoints.polytechnicGround },
+    teleportPoints.cafe && { id: 'cafe', label: 'Cafe', icon: '☕', color: '#fb923c', ...teleportPoints.cafe },
+    teleportPoints.stationery && { id: 'stationery', label: 'Stationery', icon: '🛍️', color: '#c084fc', ...teleportPoints.stationery },
+    teleportPoints.canteen && { id: 'canteen', label: 'Canteen', icon: '🍔', color: '#f87171', ...teleportPoints.canteen },
+    teleportPoints.turf && { id: 'turf', label: 'Sports Turf', icon: '⚽', color: '#4ade80', ...teleportPoints.turf },
+    teleportPoints.creekside && { id: 'creekside', label: 'Creekside', icon: '🌊', color: '#38bdf8', ...teleportPoints.creekside },
+  ].filter(Boolean);
+  campusMapPins = mapPins;
+  minimap.setCampusData({
+    buildings: buildingFootprints,
+    waters: waterFootprints,
+    greens: greenFootprints,
+    roads: mapRoads,
+    pins: mapPins,
+  });
+  const questLookup = {};
+  for (const p of mapPins) questLookup[p.id] = p;
+  if (polytechnicInteriorSystem?.submissionDeskPos) {
+    questLookup.polytechnic = polytechnicInteriorSystem.submissionDeskPos;
+  }
+  quests.setMarkerPositions(questLookup);
+
   // Pre-compile active shaders once against the fixed PointLight pool so movement stays stutter-free
   try {
     renderer.compile(scene, camera);
@@ -3549,7 +3590,17 @@ let baristaWaveTimer = 0;
 let shopkeeperWaveTimer = 0;
 let coffeeToastTimer = null;
 let stationeryModalOpen = false;
+let canteenModalOpen = false;
+let submissionModalOpen = false;
 let studentCoins = 200;
+let speedBoostTimer = 0;
+let speedBoostFactor = 1.0;
+let activeEmote = '';
+let emoteTimer = 0;
+let emoteBarOpen = false;
+let coffeeSteamTimer = 0;
+let campusMapPins = [];
+const coffeeSteamParticles = [];
 const stationeryBag = [];
 
 const currentTimeState = {
@@ -3819,6 +3870,7 @@ function applyTimeOfDay(idx, immediate = false) {
   const preset = TIME_PRESETS[idx];
   scene.environment = getPresetEnvMap(idx);
   timeLabelEl.textContent = preset.label;
+  audio.setTimeOfDay(preset.label);
 
   if (immediate) {
     timeTransition = null;
@@ -3893,6 +3945,10 @@ const multiplayer = createMultiplayerManager({
     spawnThrownProp(msg.itemId, msg.x, msg.y, msg.z, msg.yaw);
     audio.playThrow();
   },
+  onRemoteEmote: (msg) => {
+    const labelMap = { wave: '👋', sit: '🪑', cheer: '🎉', sip: '☕' };
+    if (labelMap[msg.emote]) audio.playEmote();
+  },
   setAvatarSeatedPose,
   getLocalState: () => ({
     x: player.position.x,
@@ -3935,15 +3991,63 @@ const multiplayer = createMultiplayerManager({
   },
 });
 
+const quests = createQuestManager({
+  audio,
+  onReward: (amount) => {
+    studentCoins += amount;
+    updateShopUI();
+  },
+  onToast: showCoffeeToast,
+});
+
+const minimap = createMinimapSystem({
+  getPlayerPose: () => ({ x: player.position.x, z: player.position.z, yaw: player.rotation.y }),
+  getRemotePlayers: () => multiplayer.getRemotePlayers(),
+  getQuestMarkers: () => quests.getActiveMarkers(),
+  onFastTravel: (pin) => {
+    if (miniGames?.isTeleportBlocked?.()) {
+      showCoffeeToast('🚫 Fast travel disabled during active Hide & Seek!');
+      return false;
+    }
+    teleportTo(pin, { force: true });
+    showCoffeeToast(`🗺 Fast traveled to ${pin.label}`);
+    return true;
+  },
+  onModalVisibilityChange: (open) => {
+    modalOpen = open || multiplayer.isModalOpen() || stationeryModalOpen || canteenModalOpen || submissionModalOpen || Boolean(miniGames?.isModalOpen());
+    if (open) {
+      clearMovementKeys();
+      releasePointerWithoutPause();
+    }
+  },
+  audio,
+});
+
+const photoMode = createPhotoMode({ camera, renderer, audio, onToast: showCoffeeToast });
+photoMode.bindCapture(() => {
+  if (activeGraphics.bloomEnabled) {
+    const composer = ensureBloomPipeline();
+    if (composer) {
+      composer.render();
+      return;
+    }
+  }
+  renderer.render(scene, camera);
+});
+
 const miniGames = createMiniGamesManager({
   scene,
+  createAvatar: (opts = {}) => createAvatar({ ...opts, castShadow: false }),
+  createNametag: createPlayerNametag,
   getLocalPlayer: () => player,
   getSelfId: () => multiplayer.getSelfId(),
   getRemotePlayers: () => multiplayer.getRemotePlayers(),
   getOnlineCount: () => multiplayer.getOnlineCount(),
+  getCampusSpots: () => campusMapPins,
   sendPacket: (payload) => multiplayer.sendPacket(payload),
   onTeleportToTurf: () => teleportTo(teleportPoints.turf, { force: true }),
   onTeleportToGate1: () => teleportTo(teleportPoints.gate1, { force: true }),
+  onFootballKick: () => quests.notifyFootballKick(),
   onToast: showCoffeeToast,
   audio,
   onModalVisibilityChange: (open) => {
@@ -3952,7 +4056,7 @@ const miniGames = createMiniGamesManager({
       pauseMenuEl.classList.remove('visible');
       pauseMenuEl.setAttribute('aria-hidden', 'true');
     }
-    modalOpen = open || multiplayer.isModalOpen() || stationeryModalOpen;
+    modalOpen = open || multiplayer.isModalOpen() || stationeryModalOpen || canteenModalOpen || submissionModalOpen || minimap.isOpen();
     if (open) {
       clearMovementKeys();
       releasePointerWithoutPause();
@@ -4003,6 +4107,8 @@ function toggleFreeCam() {
   controls.enablePan = freeCamMode;
   if (!freeCamMode) snapFollowCamera();
   mobileControls.setFreeCamActive(freeCamMode);
+  photoMode.setActive(freeCamMode);
+  if (freeCamMode) showCoffeeToast('📷 Photo Mode ON — drag to frame, adjust FOV/filter & Capture PNG!');
   return freeCamMode;
 }
 
@@ -4103,7 +4209,247 @@ let equippedSlotIndex = -1;
 let heldItemMesh = null;
 const thrownProps = [];
 const invSlotEls = Array.from(document.querySelectorAll('[data-inv-slot]'));
+const invUseBtnEl = document.getElementById('invUseBtn');
 const invThrowBtnEl = document.getElementById('invThrowBtn');
+const boostBadgeEl = document.getElementById('boostBadge');
+const emoteBarEl = document.getElementById('emoteBar');
+const mobileEmoteBtnEl = document.getElementById('mobileEmoteBtn');
+const canteenModalEl = document.getElementById('canteenModal');
+const canteenBalanceBadgeEl = document.getElementById('canteenBalanceBadge');
+const canteenItemsListEl = document.getElementById('canteenItemsList');
+const canteenCloseBtnEl = document.getElementById('canteenCloseBtn');
+const submissionModalEl = document.getElementById('submissionModal');
+const subBalanceBadgeEl = document.getElementById('subBalanceBadge');
+const subItemsListEl = document.getElementById('subItemsList');
+const subCloseBtnEl = document.getElementById('subCloseBtn');
+
+function isNearCanteenCounter() {
+  if (!bistroSystem?.canteen?.counterInteractPos) return false;
+  const p = bistroSystem.canteen.counterInteractPos;
+  return Math.abs(player.position.y) < 1.5 && Math.hypot(player.position.x - p.x, player.position.z - p.z) < 4.5;
+}
+
+function isNearSubmissionDesk() {
+  if (!polytechnicInteriorSystem?.submissionDeskPos) return false;
+  const p = polytechnicInteriorSystem.submissionDeskPos;
+  return Math.abs(player.position.y - p.y) < 1.5 && Math.hypot(player.position.x - p.x, player.position.z - p.z) < 3.6;
+}
+
+function syncBalanceBadges() {
+  if (shopBalanceBadgeEl) shopBalanceBadgeEl.textContent = `₹${studentCoins}`;
+  if (canteenBalanceBadgeEl) canteenBalanceBadgeEl.textContent = `₹${studentCoins}`;
+  if (subBalanceBadgeEl) subBalanceBadgeEl.textContent = `₹${studentCoins}`;
+}
+
+function openCanteenModal() {
+  if (!canteenModalEl || paused || multiplayer.isModalOpen()) return;
+  canteenModalOpen = true;
+  modalOpen = true;
+  clearMovementKeys();
+  releasePointerWithoutPause();
+  syncBalanceBadges();
+  canteenModalEl.classList.add('visible');
+  canteenModalEl.setAttribute('aria-hidden', 'false');
+}
+
+function closeCanteenModal() {
+  if (!canteenModalEl) return;
+  canteenModalOpen = false;
+  modalOpen = multiplayer.isModalOpen() || stationeryModalOpen || submissionModalOpen || minimap.isOpen() || Boolean(miniGames?.isModalOpen());
+  canteenModalEl.classList.remove('visible');
+  canteenModalEl.setAttribute('aria-hidden', 'true');
+}
+
+function openSubmissionModal() {
+  if (!submissionModalEl || paused || multiplayer.isModalOpen()) return;
+  submissionModalOpen = true;
+  modalOpen = true;
+  clearMovementKeys();
+  releasePointerWithoutPause();
+  syncBalanceBadges();
+  submissionModalEl.classList.add('visible');
+  submissionModalEl.setAttribute('aria-hidden', 'false');
+}
+
+function closeSubmissionModal() {
+  if (!submissionModalEl) return;
+  submissionModalOpen = false;
+  modalOpen = multiplayer.isModalOpen() || stationeryModalOpen || canteenModalOpen || minimap.isOpen() || Boolean(miniGames?.isModalOpen());
+  submissionModalEl.classList.remove('visible');
+  submissionModalEl.setAttribute('aria-hidden', 'true');
+}
+
+canteenCloseBtnEl?.addEventListener('click', closeCanteenModal);
+subCloseBtnEl?.addEventListener('click', closeSubmissionModal);
+
+function grantSpeedBoost(multiplier, seconds, label) {
+  speedBoostFactor = Math.max(speedBoostFactor, multiplier);
+  speedBoostTimer = Math.max(speedBoostTimer, seconds);
+  showCoffeeToast(label);
+}
+
+canteenItemsListEl?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.shop-item-btn');
+  if (!btn) return;
+  const price = Number(btn.dataset.price || 0);
+  const snack = btn.dataset.snack;
+  if (studentCoins < price) {
+    studentCoins += 100;
+    showCoffeeToast('💳 Pocket money refilled (+₹100)!');
+  }
+  studentCoins -= price;
+  syncBalanceBadges();
+  audio.playConsume();
+  const names = { vadapav: 'Hot Vada Pav', samosa: 'Samosa Pav', chai: 'Cutting Chai', maggi: 'Masala Maggi' };
+  grantSpeedBoost(snack === 'chai' ? 1.2 : 1.35, snack === 'chai' ? 12 : 16, `🍽 Enjoyed ${names[snack] || snack}! Speed boost active!`);
+  quests.notifyCanteenSnack();
+  if (snack === 'chai') spawnCoffeeSteamBurst(5);
+});
+
+subItemsListEl?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.shop-item-btn');
+  if (!btn) return;
+  const itemId = btn.dataset.submit;
+  const payout = Number(btn.dataset.payout || 40);
+  const idx = inventorySlots.findIndex((s) => s && s.id === itemId);
+  if (idx < 0) {
+    showCoffeeToast(`ℹ️ Buy a ${ITEM_DEFS[itemId]?.label || itemId} at Stationery Shop first!`);
+    return;
+  }
+  inventorySlots[idx].count -= 1;
+  if (inventorySlots[idx].count <= 0) {
+    inventorySlots[idx] = null;
+    if (equippedSlotIndex === idx) equippedSlotIndex = -1;
+  }
+  syncEquippedHandMesh();
+  renderInventoryUI();
+  studentCoins += payout;
+  syncBalanceBadges();
+  audio.playReward();
+  showCoffeeToast(`✅ Submitted ${ITEM_DEFS[itemId]?.label || itemId}! Earned +₹${payout}`);
+  quests.notifyLabSubmitted(itemId);
+});
+
+// Rising 3D steam sprites for hot coffee/chai
+const steamTexture = (() => {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,255,255,0.65)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+
+function spawnCoffeeSteamBurst(count = 1) {
+  const sinY = Math.sin(player.rotation.y);
+  const cosY = Math.cos(player.rotation.y);
+  for (let i = 0; i < count; i++) {
+    const mat = new THREE.SpriteMaterial({ map: steamTexture, transparent: true, opacity: 0.55, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(
+      player.position.x + sinY * 0.42 + (Math.random() - 0.5) * 0.16,
+      player.position.y + 1.38 + Math.random() * 0.15,
+      player.position.z + cosY * 0.42 + (Math.random() - 0.5) * 0.16
+    );
+    sp.scale.setScalar(0.18);
+    scene.add(sp);
+    coffeeSteamParticles.push({ sprite: sp, life: 1.1 + Math.random() * 0.4, vy: 0.65 + Math.random() * 0.25 });
+  }
+  while (coffeeSteamParticles.length > 18) {
+    const old = coffeeSteamParticles.shift();
+    scene.remove(old.sprite);
+    old.sprite.material.dispose();
+  }
+}
+
+function updateCoffeeSteam(dt) {
+  if (hasCoffee && !paused && !modalOpen) {
+    coffeeSteamTimer += dt;
+    if (coffeeSteamTimer >= 0.45) {
+      coffeeSteamTimer = 0;
+      spawnCoffeeSteamBurst(1);
+    }
+  }
+  for (let i = coffeeSteamParticles.length - 1; i >= 0; i--) {
+    const p = coffeeSteamParticles[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      scene.remove(p.sprite);
+      p.sprite.material.dispose();
+      coffeeSteamParticles.splice(i, 1);
+      continue;
+    }
+    p.sprite.position.y += p.vy * dt;
+    p.sprite.scale.multiplyScalar(1 + dt * 0.65);
+    p.sprite.material.opacity = Math.max(0, p.life * 0.45);
+  }
+}
+
+function consumeEquippedItem() {
+  if (paused || modalOpen || freeCamMode || equippedSlotIndex < 0) return;
+  const slot = inventorySlots[equippedSlotIndex];
+  if (!slot) return;
+  if (slot.id === 'coffee') {
+    audio.playCoffee();
+    sipTimer = 1.35;
+    spawnCoffeeSteamBurst(6);
+    grantSpeedBoost(1.22, 10, '☕ Warm sip! +22% energy boost for 10s');
+    return;
+  }
+  if (slot.id === 'dairy' || slot.id === 'wafer') {
+    slot.count -= 1;
+    const label = slot.label;
+    if (slot.count <= 0) {
+      inventorySlots[equippedSlotIndex] = null;
+      equippedSlotIndex = -1;
+    }
+    syncEquippedHandMesh();
+    renderInventoryUI();
+    audio.playConsume();
+    grantSpeedBoost(1.4, 12, `🍫 Ate ${label}! +40% sprint boost for 12s!`);
+    return;
+  }
+  showCoffeeToast('ℹ️ Submit stationery items at the Polytechnic Submission Desk!');
+}
+
+function toggleEmoteBar(force) {
+  emoteBarOpen = typeof force === 'boolean' ? force : !emoteBarOpen;
+  emoteBarEl?.classList.toggle('visible', emoteBarOpen);
+}
+
+function triggerEmote(emote) {
+  toggleEmoteBar(false);
+  if (emote === 'sit') {
+    if (getNearestComputerLabSeat(2.1) || seatedAt) {
+      toggleComputerLabSeat();
+      return;
+    }
+  }
+  activeEmote = emote;
+  emoteTimer = 2.2;
+  if (emote === 'sip') spawnCoffeeSteamBurst(4);
+  audio.playEmote();
+  multiplayer.sendEmote(emote);
+  const labels = { wave: '👋 Waving!', sit: '🪑 Taking a break!', cheer: '🎉 Cheering!', sip: '☕ Sipping!' };
+  showCoffeeToast(labels[emote] || emote);
+}
+
+emoteBarEl?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-emote]');
+  if (!btn) return;
+  e.stopPropagation();
+  triggerEmote(btn.dataset.emote);
+});
+mobileEmoteBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  toggleEmoteBar();
+});
 
 function createHeldItemMesh(itemId) {
   if (itemId === 'coffee') return createCoffeeCupMesh();
@@ -4208,10 +4554,17 @@ function renderInventoryUI() {
       : emptyHints[i] || `Empty slot ${i + 1}`;
   }
   const hasEquipped = equippedSlotIndex >= 0 && Boolean(inventorySlots[equippedSlotIndex]);
+  const equippedItem = hasEquipped ? inventorySlots[equippedSlotIndex] : null;
+  const isConsumable = Boolean(equippedItem && ['coffee', 'dairy', 'wafer'].includes(equippedItem.id));
+  if (invUseBtnEl) {
+    invUseBtnEl.disabled = !isConsumable;
+    invUseBtnEl.classList.toggle('active', isConsumable);
+  }
   if (invThrowBtnEl) {
     invThrowBtnEl.disabled = !hasEquipped;
     invThrowBtnEl.classList.toggle('active', hasEquipped);
   }
+  syncBalanceBadges();
 }
 
 function addInventoryItem(itemId) {
@@ -4348,6 +4701,10 @@ for (let i = 0; i < invSlotEls.length; i++) {
     toggleEquipSlot(i);
   });
 }
+invUseBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  consumeEquippedItem();
+});
 invThrowBtnEl?.addEventListener('click', (e) => {
   e.stopPropagation();
   throwEquippedItem();
@@ -4385,6 +4742,14 @@ shopItemsListEl?.addEventListener('click', (e) => {
 function handleCoffeeAction() {
   if (paused || modalOpen || freeCamMode) return;
   if (miniGames?.tryAction()) return;
+  if (isNearSubmissionDesk()) {
+    openSubmissionModal();
+    return;
+  }
+  if (isNearCanteenCounter()) {
+    openCanteenModal();
+    return;
+  }
   if (isNearStationery()) {
     openStationeryShop();
     return;
@@ -4404,10 +4769,13 @@ function handleCoffeeAction() {
       showCoffeeToast('☕ Enjoying another warm sip of coffee!');
     }
     audio.playCoffee();
+    spawnCoffeeSteamBurst(5);
+    quests.notifyCoffeeGrabbed();
     sipTimer = 1.35;
     baristaWaveTimer = 1.5;
   } else if (hasCoffee) {
     audio.playCoffee();
+    spawnCoffeeSteamBurst(4);
     sipTimer = 1.25;
     showCoffeeToast('☕ Taking a sip of coffee!');
   }
@@ -4475,6 +4843,27 @@ function toggleComputerLabSeat() {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (canteenModalOpen) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      closeCanteenModal();
+    }
+    return;
+  }
+  if (submissionModalOpen) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      closeSubmissionModal();
+    }
+    return;
+  }
+  if (minimap.isOpen()) {
+    if (e.code === 'Escape' || e.code === 'KeyN') {
+      e.preventDefault();
+      minimap.close();
+    }
+    return;
+  }
   if (stationeryModalOpen) {
     if (e.code === 'Escape') {
       e.preventDefault();
@@ -4502,7 +4891,9 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Escape') {
     e.preventDefault();
-    if (paused) resumeGame();
+    if (emoteBarOpen) {
+      toggleEmoteBar(false);
+    } else if (paused) resumeGame();
     else pauseGame();
     return;
   }
@@ -4512,7 +4903,14 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'KeyF' && !e.repeat && !freeCamMode) toggleComputerLabSeat();
   if (e.code === 'KeyE' && !e.repeat && !freeCamMode) handleCoffeeAction();
+  if (e.code === 'KeyC' && !e.repeat && !freeCamMode) consumeEquippedItem();
   if (e.code === 'KeyG' && !e.repeat && !freeCamMode) throwEquippedItem();
+  if (e.code === 'KeyZ' && !e.repeat && !freeCamMode) toggleEmoteBar();
+  if (e.code === 'KeyN' && !e.repeat) {
+    clearMovementKeys();
+    releasePointerWithoutPause();
+    minimap.open();
+  }
   if (e.code === 'KeyM' && !e.repeat) {
     clearMovementKeys();
     releasePointerWithoutPause();
@@ -4666,9 +5064,18 @@ function updatePlayer(dt) {
   const prevX = player.position.x;
   const prevZ = player.position.z;
   const speedLimit = miniGames?.getSpeedLimits?.();
+  if (speedBoostTimer > 0) {
+    speedBoostTimer = Math.max(0, speedBoostTimer - dt);
+    if (speedBoostTimer === 0) speedBoostFactor = 1.0;
+    if (boostBadgeEl) {
+      boostBadgeEl.classList.toggle('visible', speedBoostTimer > 0);
+      boostBadgeEl.textContent = `⚡ Boost ${Math.ceil(speedBoostTimer)}s`;
+    }
+  }
+  const boost = speedLimit ? 1.0 : speedBoostFactor;
   const isSprinting = keys.ShiftLeft || keys.ShiftRight || joy.isSprinting;
-  const walkMax = speedLimit ? speedLimit.walk : 9;
-  const sprintMax = speedLimit ? speedLimit.sprint : 18;
+  const walkMax = (speedLimit ? speedLimit.walk : 9) * boost;
+  const sprintMax = (speedLimit ? speedLimit.sprint : 18) * boost;
   const moveStrength = Math.min(1, moveDir.length());
   const speed = (isSprinting ? sprintMax : walkMax) * (moveStrength > 0 ? Math.max(0.35, moveStrength) : 1);
   isLocalMoving = moveDir.lengthSq() > 0.001;
@@ -4693,7 +5100,15 @@ function updatePlayer(dt) {
     player.userData.rightArm.rotation.x = swing * 0.8;
     const stepFloor = getInteriorFloorHeight(player.position.x, player.position.z, player.position.y);
     if (player.position.y <= stepFloor + 0.08) {
-      audio.playStep(isSprinting && !speedLimit, Boolean(speedLimit));
+      let surface = 'concrete';
+      if (player.position.y > 0.4) {
+        surface = 'indoor';
+      } else if (detectedSportsPitch && Math.hypot(player.position.x - detectedSportsPitch.cx, player.position.z - detectedSportsPitch.cz) < 28) {
+        surface = 'turf';
+      } else if (pointInAnyFootprint(player.position.x, player.position.z, greenFootprints, 0)) {
+        surface = 'grass';
+      }
+      audio.playStep(isSprinting && !speedLimit, Boolean(speedLimit), surface);
     }
   } else {
     player.userData.leftLeg.rotation.x *= 0.8;
@@ -4743,6 +5158,12 @@ function updatePlayer(dt) {
         : nearbySeat.prompt || 'Press F or tap Sit to use this PC'
     );
     mobileControls.setSitState({ visible: !occupant, label: 'Sit' });
+  } else if (isNearSubmissionDesk()) {
+    setSeatHintCached(true, 'Press E to submit Lab Manuals / Drawing Sheets for ₹');
+    mobileControls.setSitState({ visible: false });
+  } else if (isNearCanteenCounter()) {
+    setSeatHintCached(true, 'Press E to order snacks & chai at the Canteen Counter');
+    mobileControls.setSitState({ visible: false });
   } else if (nearStationery) {
     setSeatHintCached(true, 'Press E or tap Shop to buy prints, pens & chocolates');
     mobileControls.setSitState({ visible: false });
@@ -5213,6 +5634,9 @@ const graphicsController = createGraphicsSettingsController({
 });
 
 const audioEnabledChk = document.getElementById('settingAudioEnabled');
+const ambientEnabledChk = document.getElementById('settingAmbientEnabled');
+const masterVolSlider = document.getElementById('settingMasterVol');
+const masterVolVal = document.getElementById('settingMasterVolVal');
 const audioVolSlider = document.getElementById('settingAudioVol');
 const audioVolVal = document.getElementById('settingAudioVolVal');
 if (audioEnabledChk) {
@@ -5220,6 +5644,22 @@ if (audioEnabledChk) {
   audioEnabledChk.addEventListener('change', () => {
     audio.setEnabled(audioEnabledChk.checked);
     if (audioEnabledChk.checked) audio.unlock();
+  });
+}
+if (ambientEnabledChk) {
+  ambientEnabledChk.checked = audio.isAmbientEnabled();
+  ambientEnabledChk.addEventListener('change', () => {
+    audio.setAmbientEnabled(ambientEnabledChk.checked);
+    if (ambientEnabledChk.checked) audio.unlock();
+  });
+}
+if (masterVolSlider) {
+  masterVolSlider.value = String(audio.getMasterVolume());
+  if (masterVolVal) masterVolVal.textContent = `${Math.round(audio.getMasterVolume() * 100)}%`;
+  masterVolSlider.addEventListener('input', () => {
+    const v = Number(masterVolSlider.value);
+    audio.setMasterVolume(v);
+    if (masterVolVal) masterVolVal.textContent = `${Math.round(v * 100)}%`;
   });
 }
 if (audioVolSlider) {
@@ -5324,9 +5764,27 @@ function animate() {
   }
   updateMouseLook(dt);
   updatePlayer(dt);
+  if (emoteTimer > 0) {
+    emoteTimer = Math.max(0, emoteTimer - dt);
+    if (activeEmote === 'wave') {
+      player.userData.rightArm.rotation.x = -2.35;
+      player.userData.rightArm.rotation.z = Math.sin(emoteTimer * 12) * 0.35;
+    } else if (activeEmote === 'cheer') {
+      player.userData.leftArm.rotation.x = -2.6;
+      player.userData.rightArm.rotation.x = -2.6;
+    } else if (activeEmote === 'sip') {
+      player.userData.rightArm.rotation.x = -1.45 * Math.sin((emoteTimer / 2.2) * Math.PI);
+    }
+    if (emoteTimer <= 0) {
+      player.userData.rightArm.rotation.z = 0;
+      activeEmote = '';
+    }
+  }
+  updateCoffeeSteam(dt);
   updateThrownProps(dt);
   multiplayer.update(dt);
   miniGames.update(dt);
+  minimap.update();
   updateCameraForStructure();
   updateInteriorVisibility();
   lightPoolTimer += dt;

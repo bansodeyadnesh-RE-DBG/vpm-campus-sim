@@ -69,13 +69,17 @@ function formatClock(sec) {
 
 export function createMiniGamesManager({
   scene,
+  createAvatar,
+  createNametag,
   getLocalPlayer,
   getSelfId,
   getRemotePlayers,
   getOnlineCount,
+  getCampusSpots,
   sendPacket,
   onTeleportToTurf,
   onTeleportToGate1,
+  onFootballKick,
   onToast,
   onModalVisibilityChange,
   audio,
@@ -170,6 +174,169 @@ export function createMiniGamesManager({
   const hsStartBtn = document.getElementById('mgHsStartBtn');
   const hsStopBtn = document.getElementById('mgHsStopBtn');
   const hsStatusEl = document.getElementById('mgHsStatus');
+  const fbAiPenaltyBtn = document.getElementById('mgFbAiPenaltyBtn');
+  const hsAiSeekerBtn = document.getElementById('mgHsAiSeekerBtn');
+  const hsAiHidersBtn = document.getElementById('mgHsAiHidersBtn');
+
+  // --- Solo AI Bot State (Works offline & when playing alone!) ---
+  let soloMode = null; // null | 'ai_penalty' | 'ai_seeker' | 'ai_hiders'
+  const soloBots = [];
+  const soloState = {
+    goals: 0,
+    saves: 0,
+    round: 1,
+    maxRounds: 5,
+    phase: 'aim', // 'aim' | 'shot' | 'pause' | 'hiding' | 'seeking'
+    phaseEndsAt: 0,
+    ballVx: 0,
+    ballVy: 0,
+    ballVz: 0,
+    keeperTargetLz: 0,
+    keeperLz: 0,
+    keeperReactionTimer: 0,
+    caughtCount: 0,
+  };
+
+  function spawnSoloBot(name, color, x, z, yaw = 0, ringMat = null) {
+    if (!createAvatar) return null;
+    const avatar = createAvatar({ shirtColor: color, seed: name, castShadow: false });
+    avatar.position.set(x, 0, z);
+    avatar.rotation.y = yaw;
+    if (createNametag) {
+      const tag = createNametag(name, color);
+      tag.position.set(0, 2.55, 0);
+      avatar.add(tag);
+    }
+    if (ringMat) {
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.y = 0.14;
+      avatar.add(ring);
+    }
+    scene.add(avatar);
+    const bot = { name, avatar, walkCycle: 0, spotIdx: 0, caught: false, x, z };
+    soloBots.push(bot);
+    return bot;
+  }
+
+  function clearSoloBots() {
+    while (soloBots.length > 0) {
+      const b = soloBots.pop();
+      scene.remove(b.avatar);
+      b.avatar.traverse((o) => {
+        if (o.geometry && o.geometry !== ringGeo) o.geometry.dispose();
+        if (o.material && o.material !== blueRingMat && o.material !== redRingMat && o.material !== seekerRingMat && o.material !== caughtRingMat) {
+          if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
+          else o.material.dispose();
+        }
+      });
+    }
+  }
+
+  function pitchToWorld(lx, lz) {
+    const p = pitchInfo || { cx: -3.5, cz: 132.0, angle: 0, pitchLength: 52, pitchWidth: 32, goalWidth: 7.2 };
+    const c = Math.cos(p.angle);
+    const s = Math.sin(p.angle);
+    return { x: p.cx + lx * c - lz * s, z: p.cz + lx * s + lz * c };
+  }
+
+  function worldToPitch(x, z) {
+    const p = pitchInfo || { cx: -3.5, cz: 132.0, angle: 0, pitchLength: 52, pitchWidth: 32, goalWidth: 7.2 };
+    const dx = x - p.cx;
+    const dz = z - p.cz;
+    const c = Math.cos(p.angle);
+    const s = Math.sin(p.angle);
+    return { lx: dx * c + dz * s, lz: -dx * s + dz * c };
+  }
+
+  function resetSoloPenaltySpot() {
+    const p = pitchInfo || { cx: -3.5, cz: 132.0, angle: 0, pitchLength: 52, pitchWidth: 32, goalWidth: 7.2 };
+    const spotX = Math.max(8, p.pitchLength / 2 - 9.5);
+    const wp = pitchToWorld(spotX, 0);
+    ballTarget.set(wp.x, 0.36, wp.z);
+    ballMesh.position.copy(ballTarget);
+    ballMesh.visible = true;
+    ballShadow.visible = true;
+    soloState.ballVx = 0;
+    soloState.ballVy = 0;
+    soloState.ballVz = 0;
+    soloState.keeperLz = 0;
+    soloState.keeperTargetLz = 0;
+    soloState.keeperReactionTimer = 0;
+    soloState.phase = 'aim';
+    const player = getLocalPlayer();
+    const pSpawn = pitchToWorld(spotX - 1.6, 0);
+    player.position.set(pSpawn.x, 0, pSpawn.z);
+    const goalWp = pitchToWorld(p.pitchLength / 2, 0);
+    player.rotation.y = Math.atan2(goalWp.x - player.position.x, goalWp.z - player.position.z);
+  }
+
+  function stopSoloMode() {
+    if (!soloMode) return;
+    soloMode = null;
+    clearSoloBots();
+    if (fbState.phase === 'idle') {
+      ballMesh.visible = false;
+      ballShadow.visible = false;
+    }
+    if (hsState.phase === 'idle' && hudEl) hudEl.classList.remove('visible');
+    renderLobby();
+  }
+
+  function startSoloAiPenalty() {
+    stopSoloMode();
+    sendPacket({ type: 'fb_leave' });
+    sendPacket({ type: 'hs_leave' });
+    soloMode = 'ai_penalty';
+    soloState.goals = 0;
+    soloState.saves = 0;
+    soloState.round = 1;
+    const p = pitchInfo || { cx: -3.5, cz: 132.0, angle: 0, pitchLength: 52, pitchWidth: 32, goalWidth: 7.2 };
+    const kp = pitchToWorld(p.pitchLength / 2 - 0.85, 0);
+    const spotWp = pitchToWorld(Math.max(8, p.pitchLength / 2 - 9.5), 0);
+    spawnSoloBot('AI Keeper', '#ef4444', kp.x, kp.z, Math.atan2(spotWp.x - kp.x, spotWp.z - kp.z), redRingMat);
+    onTeleportToTurf?.();
+    resetSoloPenaltySpot();
+    audio?.playWhistle?.();
+    showBanner('PENALTIES vs AI KEEPER!', '#fbbf24', 2400);
+    onToast?.('🥅 Walk up to the ball, aim, and press E / Kick!');
+    closeModal();
+  }
+
+  function startSoloAiSeeker() {
+    stopSoloMode();
+    const spots = getCampusSpots?.() || [];
+    if (spots.length === 0) return;
+    soloMode = 'ai_seeker';
+    soloState.phase = 'hiding';
+    soloState.phaseEndsAt = Date.now() + 12000;
+    const g1 = spots.find((s) => s.id === 'gate1') || spots[0];
+    const bot = spawnSoloBot('AI Seeker', '#f43f5e', g1.x, g1.z, 0, seekerRingMat);
+    if (bot) bot.spotIdx = 0;
+    audio?.playWhistle?.();
+    showBanner('HIDE! AI SEEKER IN 12s', '#34d399', 2600);
+    onToast?.('🕵️ Run and hide! AI Seeker patrols campus after 12 s.');
+    closeModal();
+  }
+
+  function startSoloAiHiders() {
+    stopSoloMode();
+    const spots = (getCampusSpots?.() || []).filter((s) => s.id !== 'gate1');
+    const chosen = spots.slice(0, 3);
+    if (chosen.length === 0) return;
+    soloMode = 'ai_hiders';
+    soloState.phase = 'seeking';
+    soloState.caughtCount = 0;
+    soloState.phaseEndsAt = Date.now() + 90000;
+    const names = ['Aarav AI', 'Diya AI', 'Kabir AI'];
+    const colors = ['#38bdf8', '#a855f7', '#22c55e'];
+    chosen.forEach((sp, i) => {
+      spawnSoloBot(names[i], colors[i], sp.x + (i - 1) * 1.6, sp.z + 1.4, Math.random() * 6.28, blueRingMat);
+    });
+    audio?.playWhistle?.();
+    showBanner('FIND 3 AI HIDERS!', '#f97316', 2600);
+    onToast?.('🕵️ 3 AI Hiders hid near Campus landmarks! Press E / Catch up close.');
+    closeModal();
+  }
 
   function showBanner(text, color = '#fbbf24', duration = 2400) {
     if (!bannerEl) return;
@@ -271,15 +438,36 @@ export function createMiniGamesManager({
     const inHs = selfId && hsState.participants.includes(selfId);
     if (hsStatusEl) {
       hsStatusEl.textContent =
-        hsState.phase === 'idle'
-          ? `Joined: ${hsCount} · Online: ${online} (Need 2+ players)${inHs ? ' · Ready!' : ''}`
-          : `LIVE: ${hsState.phase.toUpperCase()} · ${hsState.caughtIds.length} caught / ${Math.max(0, hsCount - hsState.seekerIds.length)} hiders`;
+        soloMode === 'ai_seeker' || soloMode === 'ai_hiders'
+          ? `LIVE: Solo ${soloMode === 'ai_seeker' ? 'vs AI Seeker' : 'vs 3 AI Hiders'}`
+          : hsState.phase === 'idle'
+            ? `Joined: ${hsCount} · Online: ${online} (Need 2+ players or play Solo AI!) ${inHs ? '· Ready!' : ''}`
+            : `LIVE: ${hsState.phase.toUpperCase()} · ${hsState.caughtIds.length} caught / ${Math.max(0, hsCount - hsState.seekerIds.length)} hiders`;
     }
-    if (hsStopBtn) hsStopBtn.disabled = hsState.phase === 'idle';
+    if (hsStopBtn) hsStopBtn.disabled = hsState.phase === 'idle' && !soloMode;
+    if (fbStopBtn) fbStopBtn.disabled = fbState.phase === 'idle' && soloMode !== 'ai_penalty';
   }
 
   function renderHud() {
     if (!hudEl) return;
+    if (soloMode === 'ai_penalty') {
+      hudEl.classList.add('visible');
+      hudEl.innerHTML =
+        `<span>🥅 <strong>SOLO PENALTIES</strong></span>` +
+        `<span class="mg-pill blue">GOALS ${soloState.goals}</span>` +
+        `<span class="mg-pill red">SAVES ${soloState.saves}</span>` +
+        `<span class="mg-pill">R${soloState.round}/${soloState.maxRounds}</span>`;
+      return;
+    }
+    if (soloMode === 'ai_seeker' || soloMode === 'ai_hiders') {
+      const remain = Math.max(0, (soloState.phaseEndsAt - Date.now()) / 1000);
+      hudEl.classList.add('visible');
+      hudEl.innerHTML =
+        soloMode === 'ai_seeker'
+          ? `<span>🕵️ <strong>VS AI SEEKER</strong></span><span class="mg-pill amber">${soloState.phase === 'hiding' ? 'HIDE' : 'SURVIVE'} ${formatClock(remain)}</span>`
+          : `<span>🕵️ <strong>VS AI HIDERS</strong></span><span class="mg-pill green">${soloState.caughtCount}/${soloBots.length} CAUGHT</span><span class="mg-pill">${formatClock(remain)}</span>`;
+      return;
+    }
     const selfId = getSelfId();
 
     if (hsState.phase !== 'idle') {
@@ -381,7 +569,55 @@ export function createMiniGamesManager({
     return best;
   }
 
+  function findNearbySoloHider() {
+    if (soloMode !== 'ai_hiders') return null;
+    const lp = getLocalPlayer();
+    for (const bot of soloBots) {
+      if (bot.caught) continue;
+      if (Math.hypot(bot.avatar.position.x - lp.position.x, bot.avatar.position.z - lp.position.z) < 3.4) {
+        return bot;
+      }
+    }
+    return null;
+  }
+
   function tryAction() {
+    // Priority 0: Solo AI Hide & Seek Catch
+    const soloTarget = findNearbySoloHider();
+    if (soloTarget) {
+      soloTarget.caught = true;
+      soloTarget.avatar.visible = false;
+      soloState.caughtCount += 1;
+      audio?.playCatch?.();
+      showBanner(`CAUGHT ${soloTarget.name}!`, '#fbbf24', 1800);
+      if (soloState.caughtCount >= soloBots.length) {
+        audio?.playGoal?.();
+        showBanner('ALL AI HIDERS CAUGHT! YOU WIN!', '#34d399', 3600);
+        onToast?.('🏆 Victory! You found all 3 AI Hiders!');
+        setTimeout(() => stopSoloMode(), 3200);
+      }
+      return true;
+    }
+
+    // Priority 0.5: Solo AI Penalty Kick
+    if (soloMode === 'ai_penalty' && soloState.phase === 'aim' && kickCooldown <= 0) {
+      const lp = getLocalPlayer();
+      const d = Math.hypot(ballTarget.x - lp.position.x, ballTarget.z - lp.position.z);
+      if (d < 3.6) {
+        const dirX = Math.sin(lp.rotation.y);
+        const dirZ = Math.cos(lp.rotation.y);
+        soloState.ballVx = dirX * 22.0;
+        soloState.ballVz = dirZ * 22.0;
+        soloState.ballVy = 2.9;
+        soloState.phase = 'shot';
+        soloState.keeperReactionTimer = 0.22 + Math.random() * 0.22;
+        audio?.playKick?.();
+        onFootballKick?.();
+        kickCooldown = 0.35;
+        return true;
+      }
+    }
+
     // Priority 1: Hide & Seek Catch
     const target = findNearbyCatchTarget();
     if (target) {
@@ -405,6 +641,7 @@ export function createMiniGamesManager({
           lift: isPenalty ? 3.1 : 2.6,
         });
         audio?.playKick?.();
+        onFootballKick?.();
         kickCooldown = 0.25;
         return true;
       }
@@ -443,6 +680,7 @@ export function createMiniGamesManager({
 
     if (msg.type === 'fb_event') {
       if (msg.event === 'started') {
+        audio?.playWhistle?.();
         showBanner(msg.mode === 'penalty' ? 'PENALTY SHOOTOUT!' : 'KICKOFF! GO!', '#38bdf8', 2200);
         onToast?.(`⚽ ${msg.by || 'Someone'} started Turf ${msg.mode === 'penalty' ? 'Penalties' : 'Football'}!`);
         if (fbState.teams?.[getSelfId()] && fbState.teams[getSelfId()] !== 'spec') {
@@ -506,8 +744,156 @@ export function createMiniGamesManager({
     return false;
   }
 
+  function updateSoloModes(dt) {
+    if (!soloMode) return;
+    const lp = getLocalPlayer();
+
+    if (soloMode === 'ai_penalty') {
+      const p = pitchInfo || { cx: -3.5, cz: 132.0, angle: 0, pitchLength: 52, pitchWidth: 32, goalWidth: 7.2 };
+      const halfL = p.pitchLength / 2;
+      const halfG = p.goalWidth / 2;
+      const keeper = soloBots[0];
+
+      if (soloState.phase === 'shot') {
+        soloState.ballVy -= 18 * dt;
+        ballTarget.x += soloState.ballVx * dt;
+        ballTarget.y += soloState.ballVy * dt;
+        ballTarget.z += soloState.ballVz * dt;
+        if (ballTarget.y <= 0.36) {
+          ballTarget.y = 0.36;
+          soloState.ballVy = Math.abs(soloState.ballVy) > 1.2 ? -soloState.ballVy * 0.5 : 0;
+          soloState.ballVx *= Math.pow(0.65, dt);
+          soloState.ballVz *= Math.pow(0.65, dt);
+        }
+        ballVelX = soloState.ballVx;
+        ballVelZ = soloState.ballVz;
+
+        const { lx, lz } = worldToPitch(ballTarget.x, ballTarget.z);
+        if (soloState.keeperReactionTimer > 0) {
+          soloState.keeperReactionTimer -= dt;
+        } else {
+          const mistake = Math.sin(soloState.round * 2.1) * 1.15;
+          soloState.keeperTargetLz = Math.max(-halfG + 0.5, Math.min(halfG - 0.5, lz + mistake));
+        }
+        soloState.keeperLz = THREE.MathUtils.lerp(soloState.keeperLz, soloState.keeperTargetLz, Math.min(1, dt * 4.4));
+        if (keeper) {
+          const kp = pitchToWorld(halfL - 0.85, soloState.keeperLz);
+          keeper.avatar.position.set(kp.x, 0, kp.z);
+          keeper.avatar.userData.leftArm.rotation.x = -1.6;
+          keeper.avatar.userData.rightArm.rotation.x = -1.6;
+        }
+
+        const saved = Math.abs(lx - (halfL - 0.85)) < 1.1 && Math.abs(lz - soloState.keeperLz) < 1.25 && ballTarget.y < 2.1;
+        const scored = lx >= halfL - 0.15 && Math.abs(lz) < halfG - 0.1 && ballTarget.y < 2.4;
+        const missed = lx >= halfL + 0.4 || Math.abs(lz) > halfG + 3.5 || Math.hypot(soloState.ballVx, soloState.ballVz) < 0.8;
+
+        if (saved || scored || missed) {
+          soloState.phase = 'pause';
+          soloState.phaseEndsAt = Date.now() + 1900;
+          if (scored && !saved) {
+            soloState.goals += 1;
+            audio?.playGoal?.();
+            showBanner(`GOAL! (${soloState.goals}-${soloState.saves})`, '#34d399', 1800);
+          } else {
+            soloState.saves += 1;
+            audio?.playWhistle?.();
+            showBanner(saved ? 'AI KEEPER SAVED!' : 'WIDE / MISSED!', '#f87171', 1600);
+            if (saved) {
+              soloState.ballVx = -soloState.ballVx * 0.5;
+              soloState.ballVz = -soloState.ballVz * 0.3;
+            }
+          }
+        }
+      } else if (soloState.phase === 'pause' && Date.now() >= soloState.phaseEndsAt) {
+        if (keeper) {
+          keeper.avatar.userData.leftArm.rotation.x = 0;
+          keeper.avatar.userData.rightArm.rotation.x = 0;
+        }
+        if (soloState.round >= soloState.maxRounds) {
+          const won = soloState.goals > soloState.saves;
+          showBanner(won ? `YOU WIN! ${soloState.goals}-${soloState.saves}` : `FULL TIME ${soloState.goals}-${soloState.saves}`, won ? '#34d399' : '#fbbf24', 3600);
+          onToast?.(`🏆 Solo Penalties finished: ${soloState.goals} goals, ${soloState.saves} saved/missed.`);
+          stopSoloMode();
+        } else {
+          soloState.round += 1;
+          resetSoloPenaltySpot();
+        }
+      }
+      renderHud();
+      return;
+    }
+
+    if (soloMode === 'ai_seeker') {
+      const bot = soloBots[0];
+      if (!bot) return;
+      const now = Date.now();
+      if (soloState.phase === 'hiding') {
+        if (now >= soloState.phaseEndsAt) {
+          soloState.phase = 'seeking';
+          soloState.phaseEndsAt = now + 60000;
+          showBanner('AI SEEKER RELEASED!', '#f43f5e', 2400);
+          audio?.playWhistle?.(true);
+        }
+        renderHud();
+        return;
+      }
+      if (now >= soloState.phaseEndsAt) {
+        audio?.playGoal?.();
+        showBanner('YOU SURVIVED! VICTORY!', '#34d399', 3600);
+        onToast?.('🏆 You outlasted the AI Seeker for 60 s!');
+        stopSoloMode();
+        return;
+      }
+      const spots = getCampusSpots?.() || [];
+      const distPlayer = Math.hypot(lp.position.x - bot.avatar.position.x, lp.position.z - bot.avatar.position.z);
+      let tx = lp.position.x;
+      let tz = lp.position.z;
+      let speed = 5.4;
+      if (distPlayer > 14 && spots.length > 0) {
+        const sp = spots[bot.spotIdx % spots.length];
+        tx = sp.x;
+        tz = sp.z;
+        if (Math.hypot(tx - bot.avatar.position.x, tz - bot.avatar.position.z) < 2.5) {
+          bot.spotIdx = (bot.spotIdx + 1) % spots.length;
+        }
+      } else {
+        speed = 6.9;
+      }
+      const dx = tx - bot.avatar.position.x;
+      const dz = tz - bot.avatar.position.z;
+      const len = Math.hypot(dx, dz) || 1;
+      bot.avatar.position.x += (dx / len) * speed * dt;
+      bot.avatar.position.z += (dz / len) * speed * dt;
+      bot.avatar.rotation.y = Math.atan2(dx, dz);
+      bot.walkCycle += dt * 10;
+      const sw = Math.sin(bot.walkCycle) * 0.6;
+      bot.avatar.userData.leftLeg.rotation.x = sw;
+      bot.avatar.userData.rightLeg.rotation.x = -sw;
+      bot.avatar.userData.leftArm.rotation.x = -sw * 0.7;
+      bot.avatar.userData.rightArm.rotation.x = sw * 0.7;
+      if (distPlayer < 2.6 && Math.abs(lp.position.y) < 1.8) {
+        audio?.playCatch?.();
+        showBanner('AI SEEKER CAUGHT YOU!', '#f43f5e', 3400);
+        onToast?.('Caught by AI Seeker — try another hiding spot!');
+        stopSoloMode();
+      }
+      renderHud();
+      return;
+    }
+
+    if (soloMode === 'ai_hiders') {
+      if (Date.now() >= soloState.phaseEndsAt) {
+        showBanner('TIME UP! HIDERS WIN', '#fbbf24', 3400);
+        stopSoloMode();
+        return;
+      }
+      renderHud();
+    }
+  }
+
   function update(dt) {
     if (kickCooldown > 0) kickCooldown = Math.max(0, kickCooldown - dt);
+    updateSoloModes(dt);
 
     // Smooth soccer ball interpolation & visual rolling spin
     if (ballMesh.visible) {
@@ -528,7 +914,8 @@ export function createMiniGamesManager({
 
     // Dynamic Kick / Catch action button visibility
     if (actionBtnEl) {
-      const target = findNearbyCatchTarget();
+      const soloTarget = findNearbySoloHider();
+      const target = soloTarget ? { id: 'solo', name: soloTarget.name } : findNearbyCatchTarget();
       if (target) {
         if (lastActionType !== 'catch' || lastCatchTargetId !== target.id) {
           lastActionType = 'catch';
@@ -537,7 +924,7 @@ export function createMiniGamesManager({
           actionBtnEl.classList.add('visible', 'catch');
           actionBtnEl.classList.remove('kick');
         }
-      } else if (fbState.phase === 'playing') {
+      } else if (fbState.phase === 'playing' || (soloMode === 'ai_penalty' && soloState.phase === 'aim')) {
         const p = getLocalPlayer();
         const nearBall =
           Math.hypot(ballTarget.x - p.position.x, ballTarget.z - p.position.z) < 3.0 &&
@@ -596,8 +983,15 @@ export function createMiniGamesManager({
     sendPacket({ type: 'fb_start', mode: 'penalty' });
     closeModal();
   });
-  fbResetBallBtn?.addEventListener('click', () => sendPacket({ type: 'fb_reset_ball' }));
-  fbStopBtn?.addEventListener('click', () => sendPacket({ type: 'fb_stop' }));
+  fbResetBallBtn?.addEventListener('click', () => {
+    if (soloMode === 'ai_penalty') resetSoloPenaltySpot();
+    else sendPacket({ type: 'fb_reset_ball' });
+  });
+  fbStopBtn?.addEventListener('click', () => {
+    if (soloMode === 'ai_penalty') stopSoloMode();
+    else sendPacket({ type: 'fb_stop' });
+  });
+  fbAiPenaltyBtn?.addEventListener('click', startSoloAiPenalty);
 
   hsJoinBtn?.addEventListener('click', () => {
     sendPacket({ type: 'hs_join' });
@@ -611,13 +1005,19 @@ export function createMiniGamesManager({
     sendPacket({ type: 'hs_start' });
     closeModal();
   });
-  hsStopBtn?.addEventListener('click', () => sendPacket({ type: 'hs_stop' }));
+  hsStopBtn?.addEventListener('click', () => {
+    if (soloMode === 'ai_seeker' || soloMode === 'ai_hiders') stopSoloMode();
+    else sendPacket({ type: 'hs_stop' });
+  });
+  hsAiSeekerBtn?.addEventListener('click', startSoloAiSeeker);
+  hsAiHidersBtn?.addEventListener('click', startSoloAiHiders);
 
   return {
     setPitchInfo: (info) => {
       pitchInfo = info;
       sendPacket({ type: 'fb_pitch', pitch: info });
     },
+    getBallPosition: () => (ballMesh.visible ? ballMesh.position : null),
     handleServerMessage,
     update,
     tryAction,

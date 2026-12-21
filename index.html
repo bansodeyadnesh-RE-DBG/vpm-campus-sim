@@ -79,13 +79,13 @@
         position: fixed;
         bottom: 12px;
         left: 12px;
-        max-width: calc(50vw - 220px);
+        max-width: calc(50vw - 235px);
         background: rgba(15, 23, 42, 0.88);
         color: #e2e8f0;
         padding: 5px 9px;
         border-radius: 9px;
-        font-size: 10.5px;
-        line-height: 1.35;
+        font-size: 10px;
+        line-height: 1.32;
         pointer-events: none;
         border: 1px solid rgba(148, 163, 184, 0.2);
       }
@@ -761,8 +761,8 @@
       }
       .inv-slot {
         position: relative;
-        width: 48px;
-        height: 48px;
+        width: 44px;
+        height: 44px;
         border-radius: 10px;
         border: 1.5px solid rgba(148, 163, 184, 0.28);
         background: rgba(30, 41, 59, 0.78);
@@ -770,7 +770,7 @@
         display: grid;
         place-items: center;
         cursor: pointer;
-        font-size: 22px;
+        font-size: 20px;
         padding: 0;
         touch-action: manipulation;
         transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
@@ -811,15 +811,15 @@
         color: #94a3b8;
         line-height: 1;
       }
-      #invThrowBtn {
-        height: 48px;
-        padding: 0 12px;
+      #invThrowBtn, #invUseBtn {
+        height: 44px;
+        padding: 0 9px;
         border-radius: 10px;
         border: 1.5px solid rgba(148, 163, 184, 0.28);
         background: rgba(51, 65, 85, 0.65);
         color: #94a3b8;
         font: inherit;
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 700;
         cursor: not-allowed;
         touch-action: manipulation;
@@ -830,22 +830,30 @@
         gap: 1px;
         line-height: 1.1;
       }
+      #invUseBtn.active {
+        background: rgba(21, 128, 61, 0.88);
+        border-color: #86efac;
+        color: #ffffff;
+        cursor: pointer;
+      }
       #invThrowBtn.active {
         background: rgba(185, 28, 28, 0.88);
         border-color: #fca5a5;
         color: #ffffff;
         cursor: pointer;
       }
-      #invThrowBtn small {
-        font-size: 9px;
-        opacity: 0.8;
+      #invThrowBtn small, #invUseBtn small {
+        font-size: 8.5px;
+        opacity: 0.82;
       }
       body.clean-hud #hud,
       body.clean-hud #badge,
       body.clean-hud #mpPanel,
       body.clean-hud #controls,
       body.clean-hud #mobileQuickBar,
-      body.clean-hud #inventoryBar {
+      body.clean-hud #inventoryBar,
+      body.clean-hud #miniRadar,
+      body.clean-hud #questHud {
         display: none !important;
       }
       body.modal-open #inventoryBar,
@@ -1369,6 +1377,240 @@
         font-weight: 700;
         cursor: pointer;
       }
+
+      /* --- Radar / Mini-Map & Fast-Travel Directory --- */
+      #miniRadar {
+        position: fixed;
+        bottom: 12px;
+        right: 12px;
+        width: 142px;
+        height: 118px;
+        border-radius: 12px;
+        border: 1.5px solid rgba(148, 163, 184, 0.35);
+        background: rgba(15, 23, 42, 0.9);
+        overflow: hidden;
+        cursor: pointer;
+        z-index: 14;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      }
+      #miniRadarCanvas { width: 100%; height: 100%; display: block; }
+      #miniRadarLabel {
+        position: absolute;
+        bottom: 3px;
+        left: 6px;
+        font-size: 9.5px;
+        font-weight: 700;
+        color: #e2e8f0;
+        text-shadow: 0 1px 2px #000;
+        pointer-events: none;
+      }
+      @media (hover: none) and (pointer: coarse), (max-width: 900px) {
+        #miniRadar { display: none !important; }
+      }
+      #minimapModal {
+        position: fixed;
+        inset: 0;
+        z-index: 34;
+        display: none;
+        place-items: center;
+        background: rgba(2, 6, 23, 0.76);
+        backdrop-filter: blur(7px);
+      }
+      #minimapModal.visible { display: grid; }
+      .minimap-card {
+        width: min(760px, 95vw);
+        max-height: 92dvh;
+        overflow-y: auto;
+        padding: 16px 18px;
+        border-radius: 14px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(15, 23, 42, 0.97);
+        color: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        transform: translateZ(0);
+      }
+      .minimap-body {
+        display: grid;
+        grid-template-columns: 1fr 180px;
+        gap: 12px;
+      }
+      @media (max-width: 640px) {
+        .minimap-body { grid-template-columns: 1fr; }
+      }
+      #minimapCanvas {
+        width: 100%;
+        height: auto;
+        border-radius: 10px;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        cursor: pointer;
+        display: block;
+      }
+      #minimapPinsList {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .map-pin-btn {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: rgba(30, 41, 59, 0.88);
+        color: #f8fafc;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+      }
+      .map-pin-btn:hover { background: rgba(51, 65, 85, 0.95); border-color: #38bdf8; }
+
+      /* --- Quests, Boost Pill, Emotes, Photo Mode --- */
+      #questHud {
+        position: fixed;
+        top: 50px;
+        left: 12px;
+        max-width: 260px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.86);
+        border: 1px solid rgba(251, 191, 36, 0.38);
+        color: #f8fafc;
+        font-size: 11px;
+        line-height: 1.35;
+        z-index: 10;
+        pointer-events: none;
+      }
+      .quest-title { font-weight: 700; color: #fde68a; display: flex; justify-content: space-between; gap: 6px; }
+      .quest-reward { color: #86efac; }
+      .quest-desc { color: #cbd5e1; margin-top: 2px; font-size: 10.5px; }
+      #boostBadge {
+        position: fixed;
+        bottom: 72px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(120, 53, 15, 0.92);
+        border: 1px solid #fbbf24;
+        color: #fef3c7;
+        font-size: 11.5px;
+        font-weight: 800;
+        display: none;
+        z-index: 18;
+        pointer-events: none;
+      }
+      #boostBadge.visible { display: block; }
+      #emoteBar {
+        position: fixed;
+        bottom: 74px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        gap: 6px;
+        padding: 6px 8px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.94);
+        border: 1px solid rgba(148, 163, 184, 0.38);
+        z-index: 24;
+      }
+      #emoteBar.visible { display: flex; }
+      .emote-btn {
+        background: rgba(30, 41, 59, 0.9);
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        border-radius: 999px;
+        padding: 6px 11px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .emote-btn:hover { background: #2563eb; border-color: #93c5fd; }
+      #photoModeBar {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        padding: 8px 14px;
+        border-radius: 12px;
+        background: rgba(15, 23, 42, 0.92);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #f8fafc;
+        font-size: 11.5px;
+        z-index: 27;
+        max-width: 94vw;
+      }
+      body.photo-mode #coffeeToast,
+      body.photo-mode #mgBanner {
+        top: 86px;
+      }
+      #photoModeBar.visible { display: flex; }
+      #photoModeBar label { display: flex; align-items: center; gap: 5px; }
+      #photoModeBar select {
+        background: #0f172a;
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 6px;
+        padding: 3px 6px;
+        font: inherit;
+        font-size: 11px;
+      }
+      #photoCaptureBtn {
+        background: #16a34a;
+        color: #fff;
+        border: 0;
+        border-radius: 7px;
+        padding: 6px 12px;
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      #photoVignetteOverlay {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 5;
+        display: none;
+        background: radial-gradient(circle, rgba(0,0,0,0) 48%, rgba(2,6,23,0.52) 100%);
+      }
+      #photoVignetteOverlay.visible { display: block; }
+      #photoFlash {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background: #ffffff;
+        opacity: 0;
+        transition: opacity 0.16s ease;
+        z-index: 60;
+      }
+      #photoFlash.flash { opacity: 0.78; }
+      #canteenModal, #submissionModal {
+        position: fixed;
+        inset: 0;
+        z-index: 32;
+        display: none;
+        place-items: center;
+        background: rgba(2, 6, 23, 0.68);
+        color: #f8fafc;
+        backdrop-filter: blur(7px);
+      }
+      #canteenModal.visible, #submissionModal.visible { display: grid; }
+      @media (hover: none) and (pointer: coarse), (max-width: 900px) {
+        #questHud { display: none !important; }
+        #invUseBtn { height: 36px; padding: 0 7px; font-size: 10px; border-radius: 8px; }
+      }
     </style>
   </head>
   <body class="clean-hud">
@@ -1430,10 +1672,44 @@
         <span class="inv-icon">🍫</span>
         <span class="inv-count"></span>
       </button>
+      <button id="invUseBtn" type="button" aria-label="Use or consume equipped item" disabled>
+        <span>Use</span>
+        <small>[C]</small>
+      </button>
       <button id="invThrowBtn" type="button" aria-label="Throw equipped item" disabled>
         <span>Throw</span>
         <small>[G]</small>
       </button>
+    </div>
+    <div id="boostBadge" aria-live="polite"></div>
+    <div id="questHud" aria-live="polite"></div>
+    <div id="miniRadar" title="Open Campus Map & Fast Travel [N]">
+      <canvas id="miniRadarCanvas" width="142" height="118"></canvas>
+      <span id="miniRadarLabel">🗺 Map [N]</span>
+    </div>
+    <div id="emoteBar" aria-label="Quick emotes">
+      <button class="emote-btn" type="button" data-emote="wave">👋 Wave</button>
+      <button class="emote-btn" type="button" data-emote="sit">🪑 Sit</button>
+      <button class="emote-btn" type="button" data-emote="cheer">🎉 Cheer</button>
+      <button class="emote-btn" type="button" data-emote="sip">☕ Sip</button>
+    </div>
+    <div id="photoVignetteOverlay"></div>
+    <div id="photoFlash"></div>
+    <div id="photoModeBar" aria-label="Photo mode controls">
+      <strong>📷 Photo Mode</strong>
+      <label>FOV <input id="photoFovInput" type="range" min="28" max="85" step="1" value="55" style="width:82px" /><span id="photoFovVal">55°</span></label>
+      <label>Filter
+        <select id="photoFilterSelect">
+          <option value="none">Natural</option>
+          <option value="warm">Warm Film</option>
+          <option value="golden">Golden Cinema</option>
+          <option value="noir">Moody Noir</option>
+          <option value="vibrant">Vibrant</option>
+          <option value="dream">Soft Dream</option>
+        </select>
+      </label>
+      <label><input id="photoDofToggle" type="checkbox" /> Vignette/DoF</label>
+      <button id="photoCaptureBtn" type="button">📸 Capture PNG</button>
     </div>
     <div id="controls">
       <kbd>WASD</kbd> Move  · 
@@ -1441,15 +1717,17 @@
       <kbd>Scroll</kbd> Zoom  · 
       <kbd>Shift</kbd> Sprint  · 
       <kbd>Space</kbd> Jump  · 
-      <kbd>F</kbd> Sit/Stand  · 
-      <kbd>E</kbd> Coffee/Shop/Kick/Catch  · 
+      <kbd>F</kbd> Sit  · 
+      <kbd>E</kbd> Interact  · 
+      <kbd>C</kbd> Use  · 
       <kbd>G</kbd> Throw  · 
+      <kbd>Z</kbd> Emotes  · 
+      <kbd>N</kbd> Map  · 
       <kbd>M</kbd> Games  · 
-      <kbd>V</kbd> Free Cam  · 
+      <kbd>V</kbd> Photo Cam  · 
       <kbd>T</kbd> Time  · 
-      <kbd>H</kbd> Hide UI  · 
-      <kbd>Enter</kbd> Chat  · 
-      Click scene to capture mouse
+      <kbd>H</kbd> UI  · 
+      <kbd>Enter</kbd> Chat
     </div>
     <button id="mobileHudRestoreBtn" type="button" aria-label="Show game menu">☰ Menu</button>
     <div id="mgHud" aria-live="polite"></div>
@@ -1467,9 +1745,11 @@
         <div id="mobileJoystickKnob"></div>
       </div>
       <div id="mobileQuickBar">
+        <button id="mobileMapBtn" class="mobile-pill-btn" type="button">🗺 Map</button>
         <button id="mobileGamesBtn" class="mobile-pill-btn" type="button">🎮 Games</button>
+        <button id="mobileEmoteBtn" class="mobile-pill-btn" type="button">😊 Emote</button>
         <button id="mobileTimeBtn" class="mobile-pill-btn" type="button">Time</button>
-        <button id="mobileCamBtn" class="mobile-pill-btn" type="button">Free Cam</button>
+        <button id="mobileCamBtn" class="mobile-pill-btn" type="button">Photo Cam</button>
         <button id="mobileChatBtn" class="mobile-pill-btn" type="button">Chat</button>
         <button id="mobileFullscreenBtn" class="mobile-pill-btn" type="button">⛶ Full</button>
         <button id="mobileHideHudBtn" class="mobile-pill-btn" type="button">Hide UI</button>
@@ -1574,11 +1854,21 @@
               <input id="settingAudioEnabled" type="checkbox" checked />
               <span>Sound Effects (SFX)</span>
             </label>
+            <label class="gfx-check-row">
+              <input id="settingAmbientEnabled" type="checkbox" checked />
+              <span>Ambient Nature Loops</span>
+            </label>
           </div>
-          <label class="gfx-row" style="margin-top:6px;">
-            <div class="gfx-row-top"><span>SFX Volume</span><span id="settingAudioVolVal" class="gfx-val">45%</span></div>
-            <input id="settingAudioVol" type="range" min="0" max="1" step="0.05" value="0.45" />
-          </label>
+          <div class="gfx-grid" style="margin-top:6px;">
+            <label class="gfx-row">
+              <div class="gfx-row-top"><span>Master Volume</span><span id="settingMasterVolVal" class="gfx-val">85%</span></div>
+              <input id="settingMasterVol" type="range" min="0" max="1" step="0.05" value="0.85" />
+            </label>
+            <label class="gfx-row">
+              <div class="gfx-row-top"><span>SFX Volume</span><span id="settingAudioVolVal" class="gfx-val">55%</span></div>
+              <input id="settingAudioVol" type="range" min="0" max="1" step="0.05" value="0.55" />
+            </label>
+          </div>
           <div class="cache-panel" aria-label="Local assets and cache">
             <div class="cache-info">
               <span class="cache-title">Local Assets &amp; Cache</span>
@@ -1610,21 +1900,82 @@
           </div>
           <div class="mg-btn-row">
             <button id="mgFbStartMatchBtn" class="mg-btn green" type="button">Start 2m Match</button>
-            <button id="mgFbStartPenaltyBtn" class="mg-btn amber" type="button">Start Penalties</button>
+            <button id="mgFbStartPenaltyBtn" class="mg-btn amber" type="button">MP Penalties</button>
+            <button id="mgFbAiPenaltyBtn" class="mg-btn blue" type="button">🥅 Solo vs AI Keeper</button>
             <button id="mgFbResetBallBtn" class="mg-btn" type="button" disabled>Reset Ball</button>
             <button id="mgFbStopBtn" class="mg-btn" type="button" disabled>Stop</button>
           </div>
         </div>
         <div class="mg-section">
           <h3>🕵️ Hide &amp; Seek (Polytechnic + Campus)</h3>
-          <p>Needs <strong>2+ players</strong>. Seekers wait at Gate 1 for 25 s while Hiders run across all 3 Polytechnic floors, balconies, Cafe &amp; Canteen. Nametags auto-hide, Hiders move slowly once seeking starts, and Seekers tag with <strong>E / Catch</strong>.</p>
-          <div id="mgHsStatus" class="mg-status">Joined: 0 (Need 2+ players)</div>
+          <p>Play multiplayer (<strong>2+ players</strong>) or jump in solo against roaming AI bots! Nametags auto-hide, Hiders move slowly once seeking starts, and Seekers tag with <strong>E / Catch</strong>.</p>
+          <div id="mgHsStatus" class="mg-status">Joined: 0 (Need 2+ players or play Solo AI!)</div>
           <div class="mg-btn-row">
             <button id="mgHsJoinBtn" class="mg-btn blue" type="button">Join Lobby</button>
             <button id="mgHsLeaveBtn" class="mg-btn" type="button">Leave</button>
-            <button id="mgHsStartBtn" class="mg-btn green" type="button">Start Round</button>
+            <button id="mgHsStartBtn" class="mg-btn green" type="button">Start MP Round</button>
             <button id="mgHsStopBtn" class="mg-btn" type="button" disabled>Stop</button>
           </div>
+          <div class="mg-btn-row">
+            <button id="mgHsAiSeekerBtn" class="mg-btn red" type="button">🤖 Solo vs AI Seeker</button>
+            <button id="mgHsAiHidersBtn" class="mg-btn amber" type="button">🤖 Find 3 AI Hiders</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="minimapModal" aria-hidden="true">
+      <div class="minimap-card" role="dialog" aria-modal="true" aria-labelledby="minimapTitle">
+        <div class="shop-header">
+          <h2 id="minimapTitle" style="font-size:18px; color:#fde68a;">🗺 Jnanadweepa Campus Map</h2>
+          <button id="minimapCloseBtn" class="mg-btn" type="button">Close (N / Esc)</button>
+        </div>
+        <div class="minimap-body">
+          <canvas id="minimapCanvas" width="560" height="460"></canvas>
+          <div>
+            <p style="font-size:11.5px; color:#cbd5e1; margin-bottom:8px;">Click a pin or button to fast travel:</p>
+            <div id="minimapPinsList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="canteenModal" aria-hidden="true">
+      <div class="shop-card" role="dialog" aria-modal="true" aria-labelledby="canteenTitle">
+        <div class="shop-header">
+          <div>
+            <h2 id="canteenTitle" style="font-size:18px; color:#fde68a;">Campus Canteen Counter</h2>
+            <p style="font-size:12px; color:#cbd5e1;">Fresh snacks &amp; chai — instant energy boost!</p>
+          </div>
+          <span id="canteenBalanceBadge" class="shop-balance">₹200</span>
+        </div>
+        <div id="canteenItemsList" class="shop-items">
+          <button class="shop-item-btn" type="button" data-snack="vadapav" data-price="15"><span>🍔 Hot Vada Pav</span><span class="shop-price">₹15</span></button>
+          <button class="shop-item-btn" type="button" data-snack="samosa" data-price="20"><span>🥟 Crispy Samosa Pav</span><span class="shop-price">₹20</span></button>
+          <button class="shop-item-btn" type="button" data-snack="chai" data-price="12"><span>🍵 Cutting Chai</span><span class="shop-price">₹12</span></button>
+          <button class="shop-item-btn" type="button" data-snack="maggi" data-price="35"><span>🍜 Masala Maggi Bowl</span><span class="shop-price">₹35</span></button>
+        </div>
+        <div class="shop-footer">
+          <span id="canteenStatusText">Snacks grant temporary speed boost!</span>
+          <button id="canteenCloseBtn" class="shop-close-btn" type="button">Close (Esc)</button>
+        </div>
+      </div>
+    </div>
+    <div id="submissionModal" aria-hidden="true">
+      <div class="shop-card" role="dialog" aria-modal="true" aria-labelledby="subTitle">
+        <div class="shop-header">
+          <div>
+            <h2 id="subTitle" style="font-size:18px; color:#fde68a;">Polytechnic Submission Desk</h2>
+            <p style="font-size:12px; color:#cbd5e1;">Submit stationery items to earn ₹ pocket money!</p>
+          </div>
+          <span id="subBalanceBadge" class="shop-balance">₹200</span>
+        </div>
+        <div id="subItemsList" class="shop-items">
+          <button class="shop-item-btn" type="button" data-submit="print" data-payout="40"><span>🖨️ Submit Printed Lab Manual</span><span class="shop-price">+₹40</span></button>
+          <button class="shop-item-btn" type="button" data-submit="notebook" data-payout="60"><span>📓 Submit Completed Notebook</span><span class="shop-price">+₹60</span></button>
+          <button class="shop-item-btn" type="button" data-submit="sheets" data-payout="70"><span>📐 Submit A2 Drawing Sheets</span><span class="shop-price">+₹70</span></button>
+        </div>
+        <div class="shop-footer">
+          <span>Buy items at Stationery Shop, then submit here!</span>
+          <button id="subCloseBtn" class="shop-close-btn" type="button">Close (Esc)</button>
         </div>
       </div>
     </div>
@@ -1671,7 +2022,7 @@
     <div id="mpJoinModal" class="visible" aria-hidden="false">
       <form id="mpJoinForm" role="dialog" aria-modal="true" aria-labelledby="mpJoinTitle">
         <h2 id="mpJoinTitle">VPM Campus Multiplayer</h2>
-        <p class="mp-subtitle">Choose your name and shirt color to explore Jnanadweepa Campus with others.</p>
+        <p class="mp-subtitle">Choose your name, style, and outfit color (saved automatically on this device).</p>
         <label class="mp-field">
           <span>Display Name</span>
           <input id="mpNameInput" type="text" maxlength="20" placeholder="Your name" autocomplete="nickname" />

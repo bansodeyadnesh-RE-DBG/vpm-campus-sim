@@ -1078,6 +1078,7 @@ function createCampusCanteen({ lowPower = false } = {}) {
   const floorRing = transformRectRing(group, 1.6, 0, 35.6, 28.0);
   const spawnWorld = new THREE.Vector3(-19.5, 0, 0).applyMatrix4(group.matrixWorld);
   const lookWorld = new THREE.Vector3(4.0, 0, 0).applyMatrix4(group.matrixWorld);
+  const counterInteractWorld = new THREE.Vector3(13.6, 0, 0).applyMatrix4(group.matrixWorld);
 
   return {
     group,
@@ -1088,6 +1089,7 @@ function createCampusCanteen({ lowPower = false } = {}) {
     mats,
     haloMeshes,
     nightLights,
+    counterInteractPos: { x: counterInteractWorld.x, z: counterInteractWorld.z },
     teleportPoint: {
       x: spawnWorld.x,
       y: 0,

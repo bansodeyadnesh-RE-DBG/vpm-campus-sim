@@ -78,6 +78,7 @@ export function createMultiplayerManager({
   createCoffeeCup,
   createHeldItem,
   onRemoteThrow,
+  onRemoteEmote,
   setAvatarSeatedPose,
   getLocalState,
   onLocalProfileChange,
@@ -547,6 +548,18 @@ export function createMultiplayerManager({
         return;
       }
 
+      if (msg.type === 'emote') {
+        if (msg.id !== selfId) {
+          const rp = remotePlayers.get(msg.id);
+          if (rp) {
+            rp.emote = String(msg.emote || '');
+            rp.emoteTimer = 2.2;
+          }
+          onRemoteEmote?.(msg);
+        }
+        return;
+      }
+
       if (msg.type === 'chat') {
         appendChatLine(msg);
         return;
@@ -734,7 +747,23 @@ export function createMultiplayerManager({
 
       syncRemoteHeldMesh(rp);
 
-      if (!rp.isSeated && rp.isMoving) {
+      if (rp.emoteTimer > 0) {
+        rp.emoteTimer = Math.max(0, rp.emoteTimer - dt);
+        if (rp.emote === 'wave') {
+          rp.avatar.userData.rightArm.rotation.x = -2.35;
+          rp.avatar.userData.rightArm.rotation.z = Math.sin(rp.emoteTimer * 12) * 0.35;
+        } else if (rp.emote === 'cheer') {
+          rp.avatar.userData.leftArm.rotation.x = -2.6;
+          rp.avatar.userData.rightArm.rotation.x = -2.6;
+          rp.avatar.position.y = rp.targetY + Math.abs(Math.sin(rp.emoteTimer * 7)) * 0.32;
+        } else if (rp.emote === 'sip') {
+          rp.avatar.userData.rightArm.rotation.x = -1.45 * Math.sin((rp.emoteTimer / 2.2) * Math.PI);
+        }
+        if (rp.emoteTimer <= 0) {
+          rp.avatar.userData.rightArm.rotation.z = 0;
+          rp.emote = '';
+        }
+      } else if (!rp.isSeated && rp.isMoving) {
         rp.walkCycle += dt * (rp.isSprinting ? 14 : 9);
         const swing = Math.sin(rp.walkCycle) * (rp.isSprinting ? 0.75 : 0.45);
         rp.avatar.userData.leftLeg.rotation.x = swing;
@@ -779,6 +808,11 @@ export function createMultiplayerManager({
     sendItemThrow: (payload) => {
       if (hasEnteredCampus && connectionState === 'connected') {
         sendPacket({ type: 'item_throw', ...payload });
+      }
+    },
+    sendEmote: (emote) => {
+      if (hasEnteredCampus && connectionState === 'connected') {
+        sendPacket({ type: 'emote', emote });
       }
     },
     openProfileEditor: () => openModal(true),

@@ -475,10 +475,16 @@ function sanitizeColor(raw, indexHint = 0) {
 }
 
 const VALID_HELD_ITEMS = new Set(['', 'coffee', 'print', 'notebook', 'sheets', 'dairy', 'wafer']);
+const VALID_EMOTES = new Set(['wave', 'sit', 'cheer', 'sip']);
 
 function sanitizeHeldItem(raw) {
   const s = String(raw ?? '').trim().toLowerCase();
   return VALID_HELD_ITEMS.has(s) ? s : '';
+}
+
+function sanitizeEmote(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  return VALID_EMOTES.has(s) ? s : '';
 }
 
 function sanitizeGender(raw) {
@@ -646,6 +652,7 @@ wss.on('connection', (ws) => {
   let joined = false;
   let lastChatAt = 0;
   let lastThrowAt = 0;
+  let lastEmoteAt = 0;
 
   ws.isAlive = true;
   ws.on('pong', () => {
@@ -765,6 +772,16 @@ wss.on('connection', (ws) => {
         },
         id
       );
+      return;
+    }
+
+    if (msg.type === 'emote') {
+      const now = Date.now();
+      if (now - lastEmoteAt < 450) return;
+      const emote = sanitizeEmote(msg.emote);
+      if (!emote) return;
+      lastEmoteAt = now;
+      broadcast({ type: 'emote', id, emote }, id);
       return;
     }
 

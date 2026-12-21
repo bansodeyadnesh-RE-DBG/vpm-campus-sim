@@ -961,7 +961,7 @@ export function createPolytechnicInteriorSystem({
     addBox(9.6, y + 0.52, 8.5, 1.1, 1.04, 4.4, wallMat, { collide: true, floorY: y });
     addBox(9.6, y + 1.08, 8.5, 1.25, 0.1, 4.6, accentWallMat);
     addComputerDesk(10.6, y, 8.5, -Math.PI / 2, false);
-    addRoomSign(9.6, y + 2.55, 8.5, "RECEPTION · INFO", -Math.PI / 2, '#1e3a2f', 2.4, true);
+    addRoomSign(9.6, y + 2.55, 8.5, "SUBMISSION DESK [E] · INFO", -Math.PI / 2, '#1e3a2f', 2.8, true);
 
     // Waiting sofas & Directory Board along left/front wall without obstructing runner
     addBox(0.8, y + 0.26, 12.2, 2.8, 0.45, 0.9, cushionBlueMat, { collide: true, floorY: y });
@@ -1394,6 +1394,8 @@ export function createPolytechnicInteriorSystem({
     }
   }
 
+  const submissionDeskWorld = new THREE.Vector3(8.0, 0, -8.5).applyMatrix4(interiorGroup.matrixWorld);
+
   return {
     interiorGroup,
     slabMeshes,
@@ -1401,6 +1403,7 @@ export function createPolytechnicInteriorSystem({
     seats,
     floorHeights: [floorHeight, floorHeight * 2],
     teleportPoints,
+    submissionDeskPos: { x: submissionDeskWorld.x, y: 0, z: submissionDeskWorld.z },
     getStairElevationAt,
     updateLighting,
   };
