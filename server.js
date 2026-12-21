@@ -5,6 +5,7 @@ import zlib from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
+import { sanitizeAvatarConfig } from './src/avatarConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -488,7 +489,7 @@ function sanitizeEmote(raw) {
 }
 
 function sanitizeGender(raw) {
-  return raw === 'female' ? 'female' : 'male';
+  return raw === 'female' ? 'female' : raw === 'unisex' ? 'unisex' : 'male';
 }
 
 function clampCoord(val, min = -2000, max = 2000, fallback = 0) {
@@ -669,11 +670,16 @@ wss.on('connection', (ws) => {
     if (!msg || typeof msg.type !== 'string') return;
 
     if (msg.type === 'join') {
+      const safeName = sanitizeName(msg.name, id);
+      const safeColor = sanitizeColor(msg.shirtColor, players.size);
+      const safeGender = sanitizeGender(msg.gender);
+      const avatarConfig = sanitizeAvatarConfig(msg.avatarConfig, safeName, safeColor, safeGender);
       const player = {
         id,
-        name: sanitizeName(msg.name, id),
-        shirtColor: sanitizeColor(msg.shirtColor, players.size),
-        gender: sanitizeGender(msg.gender),
+        name: safeName,
+        shirtColor: avatarConfig.topColor,
+        gender: avatarConfig.gender,
+        avatarConfig,
         x: clampCoord(msg.x, -2000, 2000, 0),
         y: clampCoord(msg.y, -50, 200, 0),
         z: clampCoord(msg.z, -2000, 2000, 0),
@@ -714,8 +720,11 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'profile') {
       player.name = sanitizeName(msg.name, id);
-      player.shirtColor = sanitizeColor(msg.shirtColor, 0);
-      player.gender = sanitizeGender(msg.gender);
+      const safeColor = sanitizeColor(msg.shirtColor, 0);
+      const safeGender = sanitizeGender(msg.gender);
+      player.avatarConfig = sanitizeAvatarConfig(msg.avatarConfig, player.name, safeColor, safeGender);
+      player.shirtColor = player.avatarConfig.topColor;
+      player.gender = player.avatarConfig.gender;
       broadcast({ type: 'player_updated', player }, id);
       sendJson(ws, { type: 'player_updated', player });
       return;

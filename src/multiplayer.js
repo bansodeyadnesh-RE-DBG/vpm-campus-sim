@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { createPlayerNametag } from './textures.js';
+import {
+  sanitizeAvatarConfig,
+  defaultAvatarConfigFromSeed,
+  avatarConfigKey,
+} from './avatarConfig.js';
+import { createAvatarPreview } from './avatarPreview.js';
+import { createAvatarCreatorUI } from './avatarCreatorUI.js';
 
 const PRESET_SHIRT_COLORS = [
   '#2563eb',
@@ -15,6 +22,8 @@ const PRESET_SHIRT_COLORS = [
 const STORAGE_NAME_KEY = 'vpm_campus_player_name';
 const STORAGE_COLOR_KEY = 'vpm_campus_shirt_color';
 const STORAGE_GENDER_KEY = 'vpm_campus_player_gender';
+const STORAGE_AVATAR_CONFIG_KEY = 'vpm_campus_avatar_config_v1';
+const STORAGE_AVATAR_LOCK_KEY = 'vpm_campus_avatar_seed_lock_v1';
 const STORAGE_FLOATING_CHAT_KEY = 'vpm_campus_floating_chat_v1';
 const STATE_SEND_INTERVAL_MS = 55;
 const KEEPALIVE_INTERVAL_MS = 1500;
@@ -108,24 +117,88 @@ export function createMultiplayerManager({
     ? rawSavedColor.toLowerCase()
     : PRESET_SHIRT_COLORS[Math.floor(Math.random() * PRESET_SHIRT_COLORS.length)];
 
-  const savedGender = safeGetStorage(STORAGE_GENDER_KEY) === 'female' ? 'female' : 'male';
+  const savedGenderRaw = safeGetStorage(STORAGE_GENDER_KEY);
+  const savedGender = savedGenderRaw === 'female' ? 'female' : savedGenderRaw === 'unisex' ? 'unisex' : 'male';
+  const defaultName = savedName || `Student-${Math.floor(100 + Math.random() * 900)}`;
+
+  let savedAvatarConfig = null;
+  try {
+    const rawCfg = safeGetStorage(STORAGE_AVATAR_CONFIG_KEY);
+    if (rawCfg) savedAvatarConfig = JSON.parse(rawCfg);
+  } catch {
+    savedAvatarConfig = null;
+  }
+  const initialAvatarConfig = savedAvatarConfig
+    ? sanitizeAvatarConfig(savedAvatarConfig, defaultName, savedColor, savedGender)
+    : defaultAvatarConfigFromSeed(defaultName, savedColor, savedGender);
 
   const localProfile = {
-    name: savedName || `Student-${Math.floor(100 + Math.random() * 900)}`,
-    shirtColor: savedColor,
-    gender: savedGender,
+    name: defaultName,
+    shirtColor: initialAvatarConfig.topColor,
+    gender: initialAvatarConfig.gender,
+    avatarConfig: initialAvatarConfig,
   };
+  let draftConfig = { ...initialAvatarConfig };
+  let seedLocked = safeGetStorage(STORAGE_AVATAR_LOCK_KEY) !== '0';
 
   // DOM references
   const modalEl = document.getElementById('mpJoinModal');
   const modalTitleEl = document.getElementById('mpJoinTitle');
   const joinFormEl = document.getElementById('mpJoinForm');
   const nameInputEl = document.getElementById('mpNameInput');
-  const genderMaleBtnEl = document.getElementById('mpGenderMale');
-  const genderFemaleBtnEl = document.getElementById('mpGenderFemale');
-  const swatchesEl = document.getElementById('mpColorSwatches');
-  const colorPickerEl = document.getElementById('mpColorPicker');
   const joinButtonEl = document.getElementById('mpJoinButton');
+  const seedLockEl = document.getElementById('avSeedLockToggle');
+  const previewCanvasEl = document.getElementById('avatarPreviewCanvas');
+  const previewFallbackEl = document.getElementById('avatarPreviewFallback');
+  const zoomBodyBtnEl = document.getElementById('avZoomBodyBtn');
+  const zoomFaceBtnEl = document.getElementById('avZoomFaceBtn');
+  const spinFrontBtnEl = document.getElementById('avSpinFrontBtn');
+  const spinBackBtnEl = document.getElementById('avSpinBackBtn');
+
+  const avatarPreview = createAvatarPreview(previewCanvasEl, previewFallbackEl);
+  const creatorUI = createAvatarCreatorUI({
+    tabsEl: document.getElementById('avatarCreatorTabs'),
+    bodyEl: document.getElementById('avatarCreatorBody'),
+    randomAllBtn: document.getElementById('avRandomAllBtn'),
+    randomColorsBtn: document.getElementById('avRandomColorsBtn'),
+    onChange: (nextCfg) => {
+      draftConfig = nextCfg;
+      avatarPreview.update(draftConfig, nameInputEl.value.trim() || localProfile.name);
+    },
+  });
+
+  if (seedLockEl) {
+    seedLockEl.checked = seedLocked;
+    seedLockEl.addEventListener('change', () => {
+      seedLocked = Boolean(seedLockEl.checked);
+      safeSetStorage(STORAGE_AVATAR_LOCK_KEY, seedLocked ? '1' : '0');
+    });
+  }
+
+  zoomBodyBtnEl?.addEventListener('click', () => {
+    avatarPreview.setZoomMode('body');
+    zoomBodyBtnEl.classList.add('active');
+    zoomFaceBtnEl?.classList.remove('active');
+  });
+  zoomFaceBtnEl?.addEventListener('click', () => {
+    avatarPreview.setZoomMode('face');
+    zoomFaceBtnEl.classList.add('active');
+    zoomBodyBtnEl?.classList.remove('active');
+  });
+  spinFrontBtnEl?.addEventListener('click', () => avatarPreview.setAngle(0.15));
+  spinBackBtnEl?.addEventListener('click', () => avatarPreview.setAngle(Math.PI - 0.15));
+
+  nameInputEl?.addEventListener('input', () => {
+    if (!seedLocked) {
+      draftConfig = defaultAvatarConfigFromSeed(
+        nameInputEl.value.trim() || 'Student',
+        draftConfig.topColor,
+        draftConfig.gender
+      );
+      creatorUI.setConfig(draftConfig);
+      avatarPreview.update(draftConfig, nameInputEl.value.trim() || 'Student');
+    }
+  });
 
   const statusDotEl = document.getElementById('mpStatusDot');
   const statusTextEl = document.getElementById('mpStatusText');
@@ -155,36 +228,21 @@ export function createMultiplayerManager({
   toggleRosterBtnEl.textContent = rosterExpanded ? 'Hide' : 'Show';
 
   function renderColorSwatches() {
-    swatchesEl.innerHTML = '';
-    for (const hex of PRESET_SHIRT_COLORS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mp-swatch';
-      btn.style.backgroundColor = hex;
-      btn.setAttribute('aria-label', `Select shirt color ${hex}`);
-      if (hex === localProfile.shirtColor) btn.classList.add('active');
-      btn.addEventListener('click', () => {
-        setSelectedColor(hex);
-      });
-      swatchesEl.appendChild(btn);
-    }
-    colorPickerEl.value = localProfile.shirtColor;
+    // Handled by tabbed avatarCreatorUI
   }
 
   function setSelectedGender(gender) {
-    localProfile.gender = gender === 'female' ? 'female' : 'male';
-    genderMaleBtnEl?.classList.toggle('active', localProfile.gender === 'male');
-    genderFemaleBtnEl?.classList.toggle('active', localProfile.gender === 'female');
+    const g = gender === 'female' ? 'female' : gender === 'unisex' ? 'unisex' : 'male';
+    localProfile.gender = g;
+    draftConfig = sanitizeAvatarConfig({ ...draftConfig, gender: g });
+    creatorUI.setConfig(draftConfig);
   }
 
   function setSelectedColor(hex) {
     const normalized = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toLowerCase() : PRESET_SHIRT_COLORS[0];
     localProfile.shirtColor = normalized;
-    colorPickerEl.value = normalized;
-    for (const child of swatchesEl.children) {
-      const swatchHex = rgbToHex(child.style.backgroundColor);
-      child.classList.toggle('active', swatchHex === normalized);
-    }
+    draftConfig = sanitizeAvatarConfig({ ...draftConfig, topColor: normalized });
+    creatorUI.setConfig(draftConfig);
   }
 
   function rgbToHex(rgb) {
@@ -298,13 +356,20 @@ export function createMultiplayerManager({
     if (!data || !data.id || data.id === selfId) return;
 
     let rp = remotePlayers.get(data.id);
+    const incomingGender = data.gender === 'female' ? 'female' : data.gender === 'unisex' ? 'unisex' : 'male';
+    const incomingCfg = sanitizeAvatarConfig(data.avatarConfig, data.name, data.shirtColor, incomingGender);
+    const incomingKey = avatarConfigKey(incomingCfg);
     if (!rp) {
-      const gender = data.gender === 'female' ? 'female' : 'male';
-      const avatar = createAvatar({ shirtColor: data.shirtColor, seed: data.name, gender });
+      const avatar = createAvatar({
+        shirtColor: incomingCfg.topColor,
+        seed: data.name,
+        gender: incomingCfg.gender,
+        avatarConfig: incomingCfg,
+      });
       avatar.position.set(data.x ?? 0, data.y ?? 0, data.z ?? 0);
       avatar.rotation.y = data.yaw ?? 0;
 
-      const nametag = createPlayerNametag(data.name, data.shirtColor);
+      const nametag = createPlayerNametag(data.name, incomingCfg.topColor);
       nametag.position.set(0, data.isSeated ? 2.25 : 2.55, 0);
       avatar.add(nametag);
       scene.add(avatar);
@@ -312,8 +377,9 @@ export function createMultiplayerManager({
       rp = {
         id: data.id,
         name: data.name,
-        shirtColor: data.shirtColor,
-        gender,
+        shirtColor: incomingCfg.topColor,
+        gender: incomingCfg.gender,
+        avatarConfigKey: incomingKey,
         avatar,
         nametag,
         targetX: data.x ?? 0,
@@ -338,26 +404,27 @@ export function createMultiplayerManager({
       return;
     }
 
-    const incomingGender = data.gender === 'female' ? 'female' : 'male';
     const profileChanged =
       rp.name !== data.name ||
-      rp.shirtColor !== data.shirtColor ||
-      rp.gender !== incomingGender;
+      rp.shirtColor !== incomingCfg.topColor ||
+      rp.gender !== incomingCfg.gender ||
+      rp.avatarConfigKey !== incomingKey;
     rp.name = data.name;
-    rp.shirtColor = data.shirtColor;
-    rp.gender = incomingGender;
+    rp.shirtColor = incomingCfg.topColor;
+    rp.gender = incomingCfg.gender;
+    rp.avatarConfigKey = incomingKey;
     if (profileChanged) {
       if (applyAvatarSeed) {
-        applyAvatarSeed(rp.avatar, data.name, data.shirtColor, incomingGender);
+        applyAvatarSeed(rp.avatar, data.name, incomingCfg.topColor, incomingCfg.gender, incomingCfg);
       } else {
-        rp.avatar.userData.shirtMat.color.set(data.shirtColor);
+        rp.avatar.userData.shirtMat.color.set(incomingCfg.topColor);
       }
       rp.avatar.remove(rp.nametag);
       if (rp.nametag.material) {
         if (rp.nametag.material.map) rp.nametag.material.map.dispose();
         rp.nametag.material.dispose();
       }
-      rp.nametag = createPlayerNametag(data.name, data.shirtColor);
+      rp.nametag = createPlayerNametag(data.name, incomingCfg.topColor);
       rp.nametag.position.set(0, rp.isSeated ? 2.25 : 2.55, 0);
       rp.avatar.add(rp.nametag);
     }
@@ -419,6 +486,7 @@ export function createMultiplayerManager({
       name: localProfile.name,
       shirtColor: localProfile.shirtColor,
       gender: localProfile.gender,
+      avatarConfig: localProfile.avatarConfig,
       ...state,
     });
   }
@@ -485,7 +553,14 @@ export function createMultiplayerManager({
           for (const p of msg.players) {
             if (p.id === selfId) {
               localProfile.name = p.name;
-              localProfile.shirtColor = p.shirtColor;
+              localProfile.avatarConfig = sanitizeAvatarConfig(
+                p.avatarConfig,
+                p.name,
+                p.shirtColor,
+                p.gender
+              );
+              localProfile.shirtColor = localProfile.avatarConfig.topColor;
+              localProfile.gender = localProfile.avatarConfig.gender;
               onLocalProfileChange(localProfile);
             } else {
               upsertRemotePlayer(p);
@@ -608,14 +683,23 @@ export function createMultiplayerManager({
 
   function openModal(isEditing = false) {
     isModalOpen = true;
-    modalTitleEl.textContent = isEditing ? 'Customize Avatar' : 'VPM Campus Multiplayer';
+    modalTitleEl.textContent = isEditing ? 'Customize Avatar' : 'Create Your Avatar';
     joinButtonEl.textContent = isEditing ? 'Save Changes' : 'Enter Campus';
     nameInputEl.value = localProfile.name;
-    setSelectedGender(localProfile.gender);
-    renderColorSwatches();
+    draftConfig = sanitizeAvatarConfig(
+      localProfile.avatarConfig,
+      localProfile.name,
+      localProfile.shirtColor,
+      localProfile.gender
+    );
+    creatorUI.setConfig(draftConfig);
     modalEl.classList.add('visible');
     modalEl.setAttribute('aria-hidden', 'false');
     document.body.classList.add('modal-open');
+    avatarPreview.setZoomMode('body');
+    zoomBodyBtnEl?.classList.add('active');
+    zoomFaceBtnEl?.classList.remove('active');
+    avatarPreview.open(draftConfig, localProfile.name);
     onModalVisibilityChange(true);
     if (!window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
       setTimeout(() => nameInputEl.focus(), 0);
@@ -624,22 +708,29 @@ export function createMultiplayerManager({
 
   function closeModal() {
     isModalOpen = false;
+    avatarPreview.close();
     modalEl.classList.remove('visible');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('modal-open');
     onModalVisibilityChange(false);
   }
 
-  genderMaleBtnEl?.addEventListener('click', () => setSelectedGender('male'));
-  genderFemaleBtnEl?.addEventListener('click', () => setSelectedGender('female'));
-
   joinFormEl.addEventListener('submit', (e) => {
     e.preventDefault();
     const cleaned = nameInputEl.value.trim().slice(0, 20);
     if (cleaned) localProfile.name = cleaned;
+    localProfile.avatarConfig = sanitizeAvatarConfig(
+      draftConfig,
+      localProfile.name,
+      draftConfig.topColor,
+      draftConfig.gender
+    );
+    localProfile.shirtColor = localProfile.avatarConfig.topColor;
+    localProfile.gender = localProfile.avatarConfig.gender;
     safeSetStorage(STORAGE_NAME_KEY, localProfile.name);
     safeSetStorage(STORAGE_COLOR_KEY, localProfile.shirtColor);
     safeSetStorage(STORAGE_GENDER_KEY, localProfile.gender);
+    safeSetStorage(STORAGE_AVATAR_CONFIG_KEY, JSON.stringify(localProfile.avatarConfig));
     onLocalProfileChange(localProfile);
     closeModal();
     if (!hasEnteredCampus) {
@@ -658,8 +749,8 @@ export function createMultiplayerManager({
     updateStatusUI();
   });
 
-  colorPickerEl.addEventListener('input', (e) => {
-    setSelectedColor(e.target.value);
+  window.addEventListener('resize', () => {
+    if (isModalOpen) avatarPreview.resize();
   });
 
   toggleRosterBtnEl.addEventListener('click', () => {

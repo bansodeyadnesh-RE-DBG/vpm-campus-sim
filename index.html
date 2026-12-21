@@ -655,94 +655,300 @@
         z-index: 30;
         display: none;
         place-items: center;
-        background: rgba(2, 6, 23, 0.72);
+        background: rgba(2, 6, 23, 0.78);
         color: #f8fafc;
         backdrop-filter: blur(8px);
+        padding: 12px;
       }
       #mpJoinModal.visible { display: grid; }
       #mpJoinForm {
-        width: min(360px, 92vw);
-        padding: 24px 26px;
-        border-radius: 14px;
+        width: min(920px, 96vw);
+        height: min(650px, 93dvh);
+        padding: 16px 18px;
+        border-radius: 16px;
         border: 1px solid rgba(148, 163, 184, 0.35);
-        background: rgba(15, 23, 42, 0.96);
+        background: rgba(15, 23, 42, 0.97);
+        display: grid;
+        grid-template-columns: 310px 1fr;
+        gap: 16px;
+        overflow: hidden;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      }
+      .av-preview-col {
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 10px;
+        min-height: 0;
       }
-      #mpJoinForm h2 {
-        font-size: 20px;
+      .av-preview-box {
+        position: relative;
+        flex: 1;
+        min-height: 220px;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        background: radial-gradient(circle at 50% 42%, #1e293b 0%, #0f172a 75%);
       }
-      .mp-subtitle {
-        font-size: 13px;
+      #avatarPreviewCanvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        cursor: grab;
+        touch-action: none;
+      }
+      #avatarPreviewCanvas.is-dragging { cursor: grabbing; }
+      #avatarPreviewFallback {
+        position: absolute;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 14px;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+      .av-zoom-row {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        right: 8px;
+        display: flex;
+        justify-content: space-between;
+        pointer-events: none;
+      }
+      .av-zoom-pill {
+        display: inline-flex;
+        gap: 3px;
+        padding: 3px;
+        border-radius: 8px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        pointer-events: auto;
+      }
+      .av-zoom-btn {
+        border: 0;
+        background: transparent;
         color: #cbd5e1;
-        margin-top: -6px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
       }
-      .mp-field {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        font-size: 13px;
+      .av-zoom-btn.active { background: #2563eb; color: #fff; }
+      .av-drag-hint {
+        position: absolute;
+        bottom: 7px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 10px;
+        color: rgba(226, 232, 240, 0.78);
+        background: rgba(15, 23, 42, 0.7);
+        padding: 2px 8px;
+        border-radius: 999px;
+        pointer-events: none;
+        white-space: nowrap;
       }
-      #mpNameInput {
-        padding: 9px 11px;
-        border-radius: 7px;
-        border: 1px solid rgba(148, 163, 184, 0.35);
-        background: rgba(2, 6, 23, 0.7);
+      .av-rand-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+      }
+      .av-rand-btn {
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.32);
+        background: rgba(30, 41, 59, 0.9);
         color: #f8fafc;
         font: inherit;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
       }
-      .mp-color-row {
+      .av-rand-btn:hover { background: rgba(51, 65, 85, 0.96); border-color: #60a5fa; }
+      .av-controls-col {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 0;
+        min-width: 0;
+      }
+      .av-top-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-      }
-      #mpColorSwatches {
-        display: flex;
-        gap: 6px;
+        gap: 10px;
         flex-wrap: wrap;
       }
-      .mp-swatch {
+      #mpJoinForm h2 { font-size: 19px; color: #fde68a; }
+      .mp-subtitle { font-size: 11.5px; color: #94a3b8; }
+      .mp-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 12px;
+      }
+      #mpNameInput {
+        padding: 8px 11px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(2, 6, 23, 0.72);
+        color: #f8fafc;
+        font: inherit;
+        font-size: 13px;
+      }
+      .av-tabs {
+        display: flex;
+        gap: 5px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        flex-shrink: 0;
+      }
+      .av-tab {
+        flex: 1 0 auto;
+        padding: 6px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: rgba(2, 6, 23, 0.52);
+        color: #cbd5e1;
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .av-tab.active {
+        background: rgba(37, 99, 235, 0.32);
+        border-color: #60a5fa;
+        color: #ffffff;
+      }
+      .av-scroll-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding-right: 4px;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+      .av-section { display: flex; flex-direction: column; gap: 6px; }
+      .av-sec-title {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        color: #93c5fd;
+        text-transform: uppercase;
+      }
+      .av-chip-grid, .av-toggle-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+      }
+      .av-chip-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .av-chip-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .av-chip {
+        padding: 6px 7px;
+        border-radius: 7px;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        background: rgba(2, 6, 23, 0.5);
+        color: #cbd5e1;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: center;
+      }
+      .av-chip.active {
+        background: rgba(37, 99, 235, 0.32);
+        border-color: #60a5fa;
+        color: #fff;
+      }
+      .av-swatch-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      .av-swatch {
         width: 24px;
         height: 24px;
         border-radius: 999px;
-        border: 2px solid transparent;
+        border: 2px solid rgba(255,255,255,0.16);
         cursor: pointer;
       }
-      .mp-swatch.active {
+      .av-swatch.active {
         border-color: #ffffff;
+        box-shadow: 0 0 0 2px #38bdf8;
         transform: scale(1.1);
       }
-      #mpColorPicker {
-        width: 34px;
-        height: 28px;
+      .av-color-input {
+        width: 30px;
+        height: 26px;
         border: 0;
         background: transparent;
         cursor: pointer;
+        padding: 0;
       }
-      .mp-gender-row {
+      .av-preset-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 8px;
       }
-      .mp-gender-btn {
-        padding: 9px 10px;
-        border-radius: 8px;
-        border: 1px solid rgba(148, 163, 184, 0.35);
-        background: rgba(2, 6, 23, 0.55);
-        color: #cbd5e1;
+      .av-preset-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        padding: 12px 8px;
+        border-radius: 10px;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        background: rgba(30, 41, 59, 0.72);
+        color: #f8fafc;
         font: inherit;
-        font-size: 13px;
-        font-weight: 600;
         cursor: pointer;
-        transition: all 0.15s ease;
       }
-      .mp-gender-btn.active {
-        background: rgba(37, 99, 235, 0.28);
-        border-color: #60a5fa;
-        color: #ffffff;
-        box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.45);
+      .av-preset-card:hover { background: rgba(51, 65, 85, 0.92); border-color: #38bdf8; }
+      .av-preset-icon { font-size: 22px; }
+      .av-preset-label { font-size: 11.5px; font-weight: 700; }
+      .av-tip { font-size: 11px; color: #94a3b8; line-height: 1.4; }
+      .av-footer {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex-shrink: 0;
+        padding-top: 6px;
+        border-top: 1px solid rgba(148, 163, 184, 0.18);
+      }
+      .av-footer-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .av-lock-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        color: #cbd5e1;
+        cursor: pointer;
+      }
+      #mpJoinButton {
+        padding: 10px 22px;
+        font-size: 13.5px;
+      }
+      @media (max-width: 780px) {
+        #mpJoinForm {
+          grid-template-columns: 1fr;
+          grid-template-rows: 220px 1fr;
+          height: 94dvh;
+          padding: 12px;
+          gap: 10px;
+        }
+        .av-preview-box { min-height: 150px; }
+        .av-chip-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .av-preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
       #inventoryBar {
         position: fixed;
@@ -2168,28 +2374,50 @@
     </div>
     <div id="mpJoinModal" class="visible" aria-hidden="false">
       <form id="mpJoinForm" role="dialog" aria-modal="true" aria-labelledby="mpJoinTitle">
-        <h2 id="mpJoinTitle">VPM Campus Multiplayer</h2>
-        <p class="mp-subtitle">Choose your name, style, and outfit color (saved automatically on this device).</p>
-        <label class="mp-field">
-          <span>Display Name</span>
-          <input id="mpNameInput" type="text" maxlength="20" placeholder="Your name" autocomplete="nickname" />
-        </label>
-        <div class="mp-field">
-          <span>Character Style</span>
-          <div class="mp-gender-row" role="group" aria-label="Character gender">
-            <button id="mpGenderMale" class="mp-gender-btn active" type="button">♂ Male</button>
-            <button id="mpGenderFemale" class="mp-gender-btn" type="button">♀ Female</button>
+        <div class="av-preview-col">
+          <div class="av-preview-box">
+            <canvas id="avatarPreviewCanvas"></canvas>
+            <div id="avatarPreviewFallback">Live 3D preview unavailable in this browser context — your choices still apply in campus!</div>
+            <div class="av-zoom-row">
+              <div class="av-zoom-pill" role="group" aria-label="Preview zoom">
+                <button id="avZoomBodyBtn" class="av-zoom-btn active" type="button">Full Body</button>
+                <button id="avZoomFaceBtn" class="av-zoom-btn" type="button">Face</button>
+              </div>
+              <div class="av-zoom-pill" role="group" aria-label="Preview angle">
+                <button id="avSpinBackBtn" class="av-zoom-btn" type="button" title="View back">Back</button>
+                <button id="avSpinFrontBtn" class="av-zoom-btn" type="button" title="View front">Front</button>
+              </div>
+            </div>
+            <span class="av-drag-hint">Drag to rotate 360°</span>
+          </div>
+          <div class="av-rand-row">
+            <button id="avRandomAllBtn" class="av-rand-btn" type="button">🎲 Randomize</button>
+            <button id="avRandomColorsBtn" class="av-rand-btn" type="button">✨ Randomize Colors</button>
           </div>
         </div>
-        <div class="mp-field">
-          <span>Outfit Color</span>
-          <div class="mp-color-row">
-            <div id="mpColorSwatches"></div>
-            <input id="mpColorPicker" type="color" aria-label="Custom shirt color" />
+        <div class="av-controls-col">
+          <div class="av-top-row">
+            <div>
+              <h2 id="mpJoinTitle">Create Your Avatar</h2>
+              <p class="mp-subtitle">Saved locally &amp; synced live in multiplayer.</p>
+            </div>
+            <label class="mp-field" style="min-width:170px; flex:0 1 210px;">
+              <input id="mpNameInput" type="text" maxlength="20" placeholder="Display Name" autocomplete="nickname" aria-label="Display Name" />
+            </label>
+          </div>
+          <div id="avatarCreatorTabs" class="av-tabs" role="tablist" aria-label="Avatar categories"></div>
+          <div id="avatarCreatorBody" class="av-scroll-body"></div>
+          <div class="av-footer">
+            <p id="mpBootWarning" style="display:none; color:#fca5a5; font-size:12px; line-height:1.4;"></p>
+            <div class="av-footer-row">
+              <label class="av-lock-label">
+                <input id="avSeedLockToggle" type="checkbox" checked />
+                <span>Lock custom look when renaming</span>
+              </label>
+              <button id="mpJoinButton" type="submit">Enter Campus</button>
+            </div>
           </div>
         </div>
-        <p id="mpBootWarning" style="display:none; color:#fca5a5; font-size:12px; line-height:1.4;"></p>
-        <button id="mpJoinButton" type="submit">Enter Campus</button>
       </form>
     </div>
     <div id="assetLoaderModal" aria-hidden="false" role="dialog" aria-labelledby="assetLoaderTitle">

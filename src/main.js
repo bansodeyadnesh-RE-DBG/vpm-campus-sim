@@ -4298,7 +4298,7 @@ const multiplayer = createMultiplayerManager({
     heldItem: currentHeldItemId,
   }),
   onLocalProfileChange: (profile) => {
-    applyAvatarSeed(player, profile.name, profile.shirtColor, profile.gender);
+    applyAvatarSeed(player, profile.name, profile.shirtColor, profile.gender, profile.avatarConfig);
   },
   onTimeSync: (syncedIndex, immediate) => {
     const idx = ((syncedIndex % TIME_PRESETS.length) + TIME_PRESETS.length) % TIME_PRESETS.length;
