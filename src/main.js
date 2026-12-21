@@ -51,6 +51,8 @@ import { createCampusPathfinder } from './pathfinding.js';
 import { createQuestManager } from './quests.js';
 import { createPhotoMode } from './photoMode.js';
 import { createCourtyardPlaza, createCreekHorizonPolish } from './environmentPolish.js';
+import { createDeepRiverMaterial, buildShorelineEmbankment } from './riverWater.js';
+import { createGate1RightGarden } from './gardenPolish.js';
 import {
   getLocalCacheSummary,
   clearAllLocalAssets,
@@ -586,17 +588,7 @@ for (const key of paletteNames) {
   wallMatList.push(wallMat);
 }
 
-const waterTexture = createWaterTexture();
-const waterNormalTexture = createWaterNormalTexture();
-const waterMat = new THREE.MeshStandardMaterial({
-  map: waterTexture,
-  normalMap: waterNormalTexture,
-  normalScale: new THREE.Vector2(0.75, 0.75),
-  color: new THREE.Color(0x268fb2),
-  roughness: 0.05,
-  metalness: 0.52,
-  envMapIntensity: 1.85,
-});
+const waterMat = createDeepRiverMaterial();
 const turfMat = new THREE.MeshStandardMaterial({
   map: createTurfTexture(),
   roughness: 0.92,
@@ -2910,6 +2902,41 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
     'Internal Canal South'
   );
 
+  // Recessed wet-stone embankment curbs along the West Canal banks so water looks deeply carved!
+  const northBankEmbankPts = intNorthBank.map((p) => {
+    const uv = toUV(p.x, p.z);
+    return fromUV(Math.max(4.0, uv.u - 0.55), uv.v);
+  });
+  const southBankEmbankPts = intSouthBank.map((p) => {
+    const uv = toUV(p.x, p.z);
+    return fromUV(Math.max(4.0, uv.u - 0.55), uv.v);
+  });
+  scene.add(buildShorelineEmbankment(northBankEmbankPts, { height: 0.34, width: 0.9 }));
+  scene.add(buildShorelineEmbankment(southBankEmbankPts, { height: 0.34, width: 0.9 }));
+
+  // Lush Botanical Courtyard Garden strictly INSIDE the red box right of Gate 1 (without touching walls or Gate 1!)
+  const gardenVMin = vG1DriveSouth + 0.65;
+  const gardenVMax = g2NorthUV.v - 0.65;
+  let gardenUMax = 19.0;
+  for (let probeV = gardenVMin; probeV <= gardenVMax; probeV += 4.0) {
+    const canalEdge = getCanalUAtV(probeV) - BOUNDARY_CONFIG.canalInnerClearance - 0.9;
+    gardenUMax = Math.min(gardenUMax, canalEdge);
+  }
+  const garden = createGate1RightGarden({
+    uMin: 1.4,
+    uMax: Math.max(9.5, gardenUMax),
+    vMin: gardenVMin,
+    vMax: gardenVMax,
+    fromUV,
+    eastNormal: E,
+    southNormal: S,
+    lampPoolMat,
+  });
+  gate1GardenSystem = garden;
+  scene.add(garden.group);
+  registerGroupBoxColliders(garden.group, garden.colliders);
+  sanctuaryPoolMeshes.push(...garden.poolMeshes);
+
   // 8. EXTENDED EAST THANE CREEK WALL & NORTH WALL (5 & 6 — Includes Canteen & SE Building!)
   let vSouthEast = Math.max(vBrimsSouth + 4.0, g2BackSouthUV.v + 4.0);
   for (const fp of campusBuildings) {
@@ -3314,8 +3341,8 @@ async function loadCampus() {
         const geo = new THREE.ShapeGeometry(buildShape(poly));
         geo.rotateX(-Math.PI / 2);
         const mesh = new THREE.Mesh(geo, waterMat);
-        mesh.position.y = 0.015;
-        mesh.receiveShadow = true;
+        mesh.position.y = 0.028;
+        mesh.receiveShadow = false;
         landscapeGroup.add(mesh);
       }
       continue;
@@ -3834,6 +3861,7 @@ const seatHintEl = document.getElementById('seatHint');
 const coffeeToastEl = document.getElementById('coffeeToast');
 let bistroSystem = null;
 let gate2System = null;
+let gate1GardenSystem = null;
 let stationerySystem = null;
 let hasCoffee = false;
 let currentHeldItemId = '';
@@ -4085,7 +4113,15 @@ function syncSceneFromTimeState() {
   hemiLight.groundColor.copy(currentTimeState.hemiGround);
   hemiLight.intensity = currentTimeState.hemiIntensity * bScale;
 
-  waterMat.color.copy(currentTimeState.waterColor);
+  waterMat.userData.updateEnvironment?.({
+    skyTop: currentTimeState.skyTop,
+    skyHorizon: currentTimeState.skyHorizon,
+    sunPos: currentTimeState.sunPos,
+    sunColor: currentTimeState.sunColor,
+    waterColor: currentTimeState.waterColor,
+    hemiIntensity: currentTimeState.hemiIntensity,
+    fog: scene.fog,
+  });
   scene.environmentIntensity = currentTimeState.envIntensity * (0.85 + 0.15 * bScale);
   renderer.toneMappingExposure = currentTimeState.exposure * (0.82 + 0.18 * bScale);
 
@@ -4136,6 +4172,10 @@ function syncSceneFromTimeState() {
   if (gate2System?.updateLighting) {
     const nf = Math.min(1.35, Math.max(0.25, (currentTimeState.windowGlow / 0.52) * gScale));
     gate2System.updateLighting(nf);
+  }
+  if (gate1GardenSystem?.updateLighting) {
+    const nf = Math.min(1.35, Math.max(0.15, (currentTimeState.windowGlow / 0.52) * gScale));
+    gate1GardenSystem.updateLighting(nf);
   }
   stationerySystem?.updateLighting(
     Math.min(1.25, (currentTimeState.windowGlow / 0.58) * gScale),
@@ -6208,12 +6248,10 @@ function animate() {
   }
 
   skyUniforms.time.value += dt;
-  waterTexture.offset.x += dt * 0.015;
-  waterTexture.offset.y += dt * 0.008;
-  waterNormalTexture.offset.x -= dt * 0.024;
-  waterNormalTexture.offset.y += dt * 0.016;
-  const rippleBreath = 0.68 + Math.sin(skyUniforms.time.value * 1.45) * 0.16;
-  waterMat.normalScale.set(rippleBreath, rippleBreath * 0.92);
+  waterMat.userData.updateEnvironment?.({
+    time: skyUniforms.time.value,
+    fog: scene.fog,
+  });
 
   updateTimeTransition(dt);
   if (renderer.shadowMap.enabled) {

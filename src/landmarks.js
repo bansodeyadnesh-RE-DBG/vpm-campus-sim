@@ -1428,19 +1428,77 @@ export function createGate2({
     group.add(rib);
   }
 
+  // Panoramic wide windowed side walls on BOTH LEFT (garden + river view!) and RIGHT sides of Gate 2 tunnel
+  const winFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.35 });
+  const winGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xdbeafe,
+    metalness: 0.25,
+    roughness: 0.08,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  function buildPanoramicWall(wallX, wallLen, wallZOffset = 0, wallThick = sideWallThick) {
+    const sillH = 0.62;
+    const headerH = 0.42;
+    const totalH = eaveHeight + 1.0;
+    const winH = totalH - sillH - headerH;
+    const bayCount = Math.max(4, Math.round(wallLen / 4.6));
+    const bayLen = wallLen / bayCount;
+    const pilasterW = 0.46;
+
+    // Continuous low concrete sill
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(wallThick, sillH, wallLen), sideWallMat);
+    sill.position.set(wallX, sillH * 0.5, -wallLen * 0.5 + wallZOffset);
+    sill.receiveShadow = true;
+    group.add(sill);
+
+    // Continuous top lintel beam under the corrugated vault edge
+    const header = new THREE.Mesh(new THREE.BoxGeometry(wallThick, headerH, wallLen), sideWallMat);
+    header.position.set(wallX, totalH - headerH * 0.5, -wallLen * 0.5 + wallZOffset);
+    header.castShadow = true;
+    group.add(header);
+
+    // Structural pilasters + crisp wide clear glass bays
+    for (let i = 0; i <= bayCount; i++) {
+      const pz = -i * bayLen + wallZOffset;
+      const pilaster = new THREE.Mesh(
+        new THREE.BoxGeometry(wallThick * 1.06, winH, pilasterW),
+        sideWallMat
+      );
+      pilaster.position.set(wallX, sillH + winH * 0.5, pz);
+      pilaster.castShadow = true;
+      group.add(pilaster);
+
+      if (i < bayCount) {
+        const bayMidZ = -(i + 0.5) * bayLen + wallZOffset;
+        const paneW = bayLen - pilasterW;
+        // Thin dark aluminum window frame (top, bottom, center vertical mullion)
+        const frameTop = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, paneW), winFrameMat);
+        frameTop.position.set(wallX, sillH + winH - 0.04, bayMidZ);
+        const frameBot = frameTop.clone();
+        frameBot.position.y = sillH + 0.04;
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.12, winH, 0.07), winFrameMat);
+        mullion.position.set(wallX, sillH + winH * 0.5, bayMidZ);
+        // Crystal-clear panoramic glass pane
+        const pane = new THREE.Mesh(new THREE.PlaneGeometry(paneW - 0.06, winH - 0.1), winGlassMat);
+        pane.rotation.y = Math.PI / 2;
+        pane.position.set(wallX, sillH + winH * 0.5, bayMidZ);
+        group.add(frameTop, frameBot, mullion, pane);
+      }
+    }
+  }
+
   for (const sx of [-(R - sideWallThick * 0.45), R - sideWallThick * 0.45]) {
-    const sideWall = new THREE.Mesh(
-      new THREE.BoxGeometry(sideWallThick, eaveHeight + 1.0, L),
-      sideWallMat
-    );
-    sideWall.position.set(sx, (eaveHeight + 1.0) / 2, -L / 2);
-    sideWall.castShadow = true;
-    sideWall.receiveShadow = true;
-    group.add(sideWall);
+    buildPanoramicWall(sx, L, 0, sideWallThick);
+    // Keep solid colliders intact so players view the garden & river safely through the glass!
     colliderBoxes.push({ cx: sx, cz: -L / 2, hw: sideWallThick * 0.65, hd: L / 2 });
   }
 
-  // Adjoining smaller curved corrugated shed / kiosk on the south (right) side
+  // Adjoining smaller curved corrugated shed / open windowed pavilion on the south (right) side
+  // Opening its outer wall lets players inside Gate 2 see right out through the RIGHT windows too!
   const shedR = sideShedWidth * 0.56;
   const shedLen = L * 0.84;
   const shedCenterX = R + sideShedWidth * 0.48;
@@ -1461,14 +1519,12 @@ export function createGate2({
   sideShed.castShadow = true;
   group.add(sideShed);
 
-  const kioskWall = new THREE.Mesh(
-    new THREE.BoxGeometry(sideShedWidth, eaveHeight + 1.15, shedLen),
-    sideWallMat
-  );
-  kioskWall.position.set(shedCenterX, (eaveHeight + 1.15) / 2, -shedLen / 2 - 0.4);
-  kioskWall.castShadow = true;
-  kioskWall.receiveShadow = true;
-  group.add(kioskWall);
+  // Outer windowed pavilion wall matching the tunnel windows (replaces solid opaque block!)
+  buildPanoramicWall(R + sideShedWidth - 0.4, shedLen, -0.4, 0.72);
+  const kioskFloor = new THREE.Mesh(new THREE.BoxGeometry(sideShedWidth, 0.14, shedLen), floorMat);
+  kioskFloor.position.set(shedCenterX, 0.07, -shedLen / 2 - 0.4);
+  kioskFloor.receiveShadow = true;
+  group.add(kioskFloor);
   colliderBoxes.push({
     cx: shedCenterX,
     cz: -shedLen / 2 - 0.4,
