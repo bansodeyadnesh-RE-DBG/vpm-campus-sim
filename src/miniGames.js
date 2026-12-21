@@ -76,6 +76,8 @@ export function createMiniGamesManager({
   getRemotePlayers,
   getOnlineCount,
   getCampusSpots,
+  resolveWorldCollisions,
+  getFloorHeight,
   sendPacket,
   onTeleportToTurf,
   onTeleportToGate1,
@@ -330,7 +332,11 @@ export function createMiniGamesManager({
     const names = ['Aarav AI', 'Diya AI', 'Kabir AI'];
     const colors = ['#38bdf8', '#a855f7', '#22c55e'];
     chosen.forEach((sp, i) => {
-      spawnSoloBot(names[i], colors[i], sp.x + (i - 1) * 1.6, sp.z + 1.4, Math.random() * 6.28, blueRingMat);
+      const pos = new THREE.Vector3(sp.x + (i - 1) * 1.6, 0, sp.z + 1.4);
+      resolveWorldCollisions?.(pos, 0.75);
+      if (getFloorHeight) pos.y = getFloorHeight(pos.x, pos.z, pos.y);
+      const bot = spawnSoloBot(names[i], colors[i], pos.x, pos.z, Math.random() * 6.28, blueRingMat);
+      if (bot) bot.avatar.position.y = pos.y;
     });
     audio?.playWhistle?.();
     showBanner('FIND 3 AI HIDERS!', '#f97316', 2600);
@@ -862,9 +868,66 @@ export function createMiniGamesManager({
       const dx = tx - bot.avatar.position.x;
       const dz = tz - bot.avatar.position.z;
       const len = Math.hypot(dx, dz) || 1;
-      bot.avatar.position.x += (dx / len) * speed * dt;
-      bot.avatar.position.z += (dz / len) * speed * dt;
-      bot.avatar.rotation.y = Math.atan2(dx, dz);
+      const dirX = dx / len;
+      const dirZ = dz / len;
+      const stepLen = speed * dt;
+
+      const curX = bot.avatar.position.x;
+      const curY = bot.avatar.position.y;
+      const curZ = bot.avatar.position.z;
+      const probe = new THREE.Vector3(curX + dirX * stepLen, curY, curZ + dirZ * stepLen);
+      resolveWorldCollisions?.(probe, 0.65);
+
+      const movedDirect = Math.hypot(probe.x - curX, probe.z - curZ);
+      const useWallSlide = resolveWorldCollisions && (movedDirect < stepLen * 0.55 || (bot.steerCommitTimer || 0) > 0);
+      if (useWallSlide) {
+        if (movedDirect < stepLen * 0.55) {
+          if (!bot.steerCommitTimer || bot.steerCommitTimer <= 0) {
+            bot.steerSide = bot.steerSide || 1;
+            bot.steerCommitTimer = 0.75;
+          }
+        }
+        bot.steerCommitTimer = Math.max(0, (bot.steerCommitTimer || 0) - dt);
+        const side = bot.steerSide || 1;
+        const slideX = -dirZ * side;
+        const slideZ = dirX * side;
+        const tryA = new THREE.Vector3(curX + slideX * stepLen, curY, curZ + slideZ * stepLen);
+        resolveWorldCollisions(tryA, 0.65);
+        const distA = Math.hypot(tryA.x - curX, tryA.z - curZ);
+
+        if (distA < stepLen * 0.35) {
+          // Corner reached — flip side and re-commit!
+          bot.steerSide = -side;
+          bot.steerCommitTimer = 0.75;
+          const tryB = new THREE.Vector3(curX - slideX * stepLen, curY, curZ - slideZ * stepLen);
+          resolveWorldCollisions(tryB, 0.65);
+          probe.copy(tryB);
+        } else {
+          probe.copy(tryA);
+        }
+
+        // Release wall-slide early once the direct path ahead opens up clearly
+        if (movedDirect > stepLen * 0.85) {
+          bot.steerCommitTimer = 0;
+        }
+
+        bot.stuckTimer = (bot.stuckTimer || 0) + dt;
+        if (bot.stuckTimer > 4.5 && spots.length > 0) {
+          bot.spotIdx = (bot.spotIdx + 1) % spots.length;
+          bot.stuckTimer = 0;
+          bot.steerCommitTimer = 0;
+        }
+      } else {
+        bot.stuckTimer = 0;
+      }
+
+      const fy = getFloorHeight ? getFloorHeight(probe.x, probe.z, probe.y) : 0;
+      bot.avatar.position.set(probe.x, fy, probe.z);
+      const stepDx = probe.x - curX;
+      const stepDz = probe.z - curZ;
+      if (Math.hypot(stepDx, stepDz) > 0.002) {
+        bot.avatar.rotation.y = Math.atan2(stepDx, stepDz);
+      }
       bot.walkCycle += dt * 10;
       const sw = Math.sin(bot.walkCycle) * 0.6;
       bot.avatar.userData.leftLeg.rotation.x = sw;

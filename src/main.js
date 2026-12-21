@@ -49,6 +49,7 @@ import { createGraphicsSettingsController, loadSavedGraphicsConfig } from './gra
 import { createMinimapSystem } from './minimap.js';
 import { createQuestManager } from './quests.js';
 import { createPhotoMode } from './photoMode.js';
+import { createCourtyardPlaza, createCreekHorizonPolish } from './environmentPolish.js';
 import {
   getLocalCacheSummary,
   clearAllLocalAssets,
@@ -88,7 +89,10 @@ function isGate2Named(props, id) {
 
 // --- Scene, Camera, Renderer ---
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xdbeafe, 240, 720);
+const linearFog = new THREE.Fog(0xdbeafe, 240, 720);
+const nightFogExp2 = new THREE.FogExp2(0x05080f, 0.0155);
+scene.fog = linearFog;
+let skylineLightsMatRef = null;
 
 const camera = new THREE.PerspectiveCamera(
   55,
@@ -585,11 +589,11 @@ const waterNormalTexture = createWaterNormalTexture();
 const waterMat = new THREE.MeshStandardMaterial({
   map: waterTexture,
   normalMap: waterNormalTexture,
-  normalScale: new THREE.Vector2(0.55, 0.55),
+  normalScale: new THREE.Vector2(0.75, 0.75),
   color: new THREE.Color(0x268fb2),
-  roughness: 0.06,
-  metalness: 0.38,
-  envMapIntensity: 1.5,
+  roughness: 0.05,
+  metalness: 0.52,
+  envMapIntensity: 1.85,
 });
 const turfMat = new THREE.MeshStandardMaterial({
   map: createTurfTexture(),
@@ -2871,6 +2875,9 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
       lookX: midShore.x + E.x * 24,
       lookZ: midShore.z + E.z * 24,
     };
+    const creekPolish = createCreekHorizonPolish({ eastShorePts, eastNormal: E });
+    scene.add(creekPolish.group);
+    skylineLightsMatRef = creekPolish.skylineLightsMat;
   }
 
   // 9. SOUTH CANAL WALL (7 — Follows the Exact Blue South Canal Bend From Gate 2 -> SE Corner!)
@@ -3627,6 +3634,19 @@ async function loadCampus() {
     scene.add(spill);
     sanctuaryPoolMeshes.push(spill);
   }
+  if (teleportPoints.cafe && teleportPoints.canteen) {
+    const courtyard = createCourtyardPlaza({
+      cafePt: teleportPoints.cafe,
+      canteenPt: teleportPoints.canteen,
+      lampPoolMat,
+      lampBulbMat,
+      isPointBlocked: (x, z, r) => pointInAnyFootprint(x, z, buildingFootprints, r),
+    });
+    scene.add(courtyard.group);
+    registerGroupBoxColliders(courtyard.group, courtyard.colliders);
+    computerLabSeats.push(...courtyard.seats);
+    sanctuaryPoolMeshes.push(...courtyard.poolMeshes);
+  }
   applyTimeOfDay(timeIndex, true);
   buildDynamicPointLightPool();
   graphicsController.applyCurrent();
@@ -3761,6 +3781,7 @@ const currentTimeState = {
   bloomRadius: 0.4,
   fogNear: 230,
   fogFar: 740,
+  fogExpDensity: 0,
   exposure: 1.04,
 };
 
@@ -3783,9 +3804,19 @@ function syncSceneFromTimeState() {
   const gScale = activeGraphics.glowIntensity;
   const dScale = activeGraphics.viewDistance;
 
-  scene.fog.color.copy(currentTimeState.fog);
-  scene.fog.near = currentTimeState.fogNear * dScale;
-  scene.fog.far = currentTimeState.fogFar * dScale;
+  if (currentTimeState.fogExpDensity >= 0.008) {
+    nightFogExp2.color.copy(currentTimeState.fog);
+    nightFogExp2.density = currentTimeState.fogExpDensity / Math.max(0.55, dScale);
+    scene.fog = nightFogExp2;
+  } else {
+    linearFog.color.copy(currentTimeState.fog);
+    linearFog.near = currentTimeState.fogNear * dScale;
+    linearFog.far = currentTimeState.fogFar * dScale;
+    scene.fog = linearFog;
+  }
+  if (skylineLightsMatRef) {
+    skylineLightsMatRef.color.copy(currentTimeState.lampColor).multiplyScalar(currentTimeState.windowGlow > 0.1 ? 1.0 : 0.25);
+  }
 
   sun.color.copy(currentTimeState.sunColor);
   sun.intensity = currentTimeState.sunIntensity * bScale;
@@ -3920,6 +3951,7 @@ function setTimeStateFromPreset(state, preset) {
   state.bloomRadius = preset.bloomRadius;
   state.fogNear = preset.fogNear;
   state.fogFar = preset.fogFar;
+  state.fogExpDensity = preset.fogExpDensity ?? 0;
   state.exposure = preset.exposure;
 }
 
@@ -3962,6 +3994,7 @@ const NUMERIC_TIME_KEYS = [
   'bloomRadius',
   'fogNear',
   'fogFar',
+  'fogExpDensity',
   'exposure',
 ];
 
@@ -4184,6 +4217,8 @@ const miniGames = createMiniGamesManager({
   getRemotePlayers: () => multiplayer.getRemotePlayers(),
   getOnlineCount: () => multiplayer.getOnlineCount(),
   getCampusSpots: () => campusMapPins,
+  resolveWorldCollisions: (pos, radius) => resolveCollisions(pos, radius),
+  getFloorHeight: (x, z, y) => getInteriorFloorHeight(x, z, y),
   sendPacket: (payload) => multiplayer.sendPacket(payload),
   onTeleportToTurf: () => teleportTo(teleportPoints.turf, { force: true }),
   onTeleportToGate1: () => teleportTo(teleportPoints.gate1, { force: true }),
@@ -5435,6 +5470,10 @@ function probeLowestCeilingY(x, startY, z, meshes) {
   return lowest;
 }
 
+const camRightVec = new THREE.Vector3();
+const camShoulderOffset = new THREE.Vector3();
+let indoorCamBlend = 0;
+
 function resolveCameraCollisions() {
   if (freeCamMode || cameraOccluders.length === 0) return;
 
@@ -5447,16 +5486,33 @@ function resolveCameraCollisions() {
     camera.position.y,
     camera.position.z
   );
-  if (nearby.length === 0) return;
 
+  // Stage A: Detect overhead slab/ceiling above player or camera
+  const ceilAbovePlayer = nearby.length > 0 ? probeLowestCeilingY(target.x, player.position.y + 1.2, target.z, nearby) : Infinity;
+  const ceilAboveCam = nearby.length > 0 ? probeLowestCeilingY(camera.position.x, player.position.y + 1.2, camera.position.z, nearby) : Infinity;
+  const ceilingY = Math.min(ceilAbovePlayer, ceilAboveCam);
+  const isIndoors = ceilingY < Infinity;
+
+  // Smooth over-the-shoulder X-offset indoors so the avatar never blocks narrow corridor/foyer sightlines
+  indoorCamBlend += ((isIndoors ? 1 : 0) - indoorCamBlend) * 0.14;
   let adjusted = false;
 
-  // Stage A: Lock camera height below ANY ceiling slab/overhang above player OR above camera XZ
-  const ceilAbovePlayer = probeLowestCeilingY(target.x, player.position.y + 1.2, target.z, nearby);
-  const ceilAboveCam = probeLowestCeilingY(camera.position.x, player.position.y + 1.2, camera.position.z, nearby);
-  const ceilingY = Math.min(ceilAbovePlayer, ceilAboveCam);
-  if (ceilingY < Infinity) {
-    const maxCamY = Math.max(player.position.y + 0.9, ceilingY - CEILING_CLEARANCE);
+  if (indoorCamBlend > 0.02) {
+    camProbeDir.copy(target).sub(camera.position);
+    camProbeDir.y = 0;
+    if (camProbeDir.lengthSq() > 0.001) {
+      camProbeDir.normalize();
+      camRightVec.crossVectors(camProbeDir, camUpVec).normalize();
+      camShoulderOffset.copy(camRightVec).multiplyScalar(0.58 * indoorCamBlend);
+    }
+  } else {
+    camShoulderOffset.set(0, 0, 0);
+  }
+
+  if (nearby.length === 0) return;
+
+  if (isIndoors) {
+    const maxCamY = Math.max(player.position.y + 1.05, ceilingY - CEILING_CLEARANCE);
     if (camera.position.y > maxCamY) {
       camera.position.y = maxCamY;
       adjusted = true;
@@ -5485,8 +5541,7 @@ function resolveCameraCollisions() {
     }
 
     if (isOverheadSlab && pass === 0) {
-      // Lower camera height cleanly below the overhead surface while keeping horizontal distance!
-      const loweredY = Math.max(player.position.y + 0.85, hit.point.y - CEILING_CLEARANCE);
+      const loweredY = Math.max(player.position.y + 0.95, hit.point.y - CEILING_CLEARANCE);
       if (loweredY < camera.position.y) {
         camera.position.y = loweredY;
         adjusted = true;
@@ -5494,8 +5549,9 @@ function resolveCameraCollisions() {
       }
     }
 
-    // Pull forward cleanly in front of vertical wall, pillar, or low lintel
-    const safeDist = Math.max(1.15, hit.distance - WALL_CLEARANCE);
+    // Clamp minimum spring-arm distance to 2.15m indoors (prevents camera jamming right into avatar's back)
+    const minArmDist = isIndoors ? 2.15 : 1.35;
+    const safeDist = Math.max(minArmDist, hit.distance - WALL_CLEARANCE);
     if (safeDist < fullDist) {
       camera.position.copy(target).addScaledVector(camProbeDir, safeDist);
       adjusted = true;
@@ -5504,14 +5560,15 @@ function resolveCameraCollisions() {
   }
 
   // Keep camera cleanly above current floor level
-  const minCamY = player.position.y + 0.48;
+  const minCamY = player.position.y + 0.62;
   if (camera.position.y < minCamY) {
     camera.position.y = minCamY;
     adjusted = true;
   }
 
-  if (adjusted) {
-    camera.lookAt(target);
+  if (adjusted || indoorCamBlend > 0.02) {
+    camProbeOrigin.copy(target).add(camShoulderOffset);
+    camera.lookAt(camProbeOrigin);
   }
 }
 
@@ -5866,10 +5923,12 @@ function animate() {
   }
 
   skyUniforms.time.value += dt;
-  waterTexture.offset.x += dt * 0.012;
-  waterTexture.offset.y += dt * 0.006;
-  waterNormalTexture.offset.x -= dt * 0.018;
-  waterNormalTexture.offset.y += dt * 0.011;
+  waterTexture.offset.x += dt * 0.015;
+  waterTexture.offset.y += dt * 0.008;
+  waterNormalTexture.offset.x -= dt * 0.024;
+  waterNormalTexture.offset.y += dt * 0.016;
+  const rippleBreath = 0.68 + Math.sin(skyUniforms.time.value * 1.45) * 0.16;
+  waterMat.normalScale.set(rippleBreath, rippleBreath * 0.92);
 
   updateTimeTransition(dt);
   if (renderer.shadowMap.enabled) {
