@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# Playwright playtest outputs
+playtest-screenshots
+playtest-frame.png
+playtest-after-move.png
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

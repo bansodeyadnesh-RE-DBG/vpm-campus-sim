@@ -24,7 +24,8 @@ function safeSet(key, val) {
 export function createAudioEngine() {
   let ctx = null;
   let enabled = safeGet(STORAGE_AUDIO_ENABLED_KEY) !== '0';
-  const rawVol = Number(safeGet(STORAGE_AUDIO_VOL_KEY));
+  const savedVol = safeGet(STORAGE_AUDIO_VOL_KEY);
+  const rawVol = savedVol === null || savedVol === '' ? NaN : Number(savedVol);
   let volume = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 0.45;
   let lastStepAt = 0;
 

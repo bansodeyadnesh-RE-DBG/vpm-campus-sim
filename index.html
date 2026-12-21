@@ -7,6 +7,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#0f172a" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.json" />
     <title>VPM Campus Simulator</title>
     <style>
@@ -78,13 +79,13 @@
         position: fixed;
         bottom: 12px;
         left: 12px;
-        max-width: calc(50vw - 180px);
+        max-width: calc(50vw - 220px);
         background: rgba(15, 23, 42, 0.88);
         color: #e2e8f0;
-        padding: 6px 10px;
+        padding: 5px 9px;
         border-radius: 9px;
-        font-size: 11px;
-        line-height: 1.4;
+        font-size: 10.5px;
+        line-height: 1.35;
         pointer-events: none;
         border: 1px solid rgba(148, 163, 184, 0.2);
       }
@@ -114,25 +115,25 @@
       }
       #pauseMenu.visible { display: grid; }
       #pauseMenu section {
-        width: min(460px, 94vw);
-        max-height: 90dvh;
+        width: min(490px, 94vw);
+        max-height: 92dvh;
         overflow-y: auto;
-        padding: 20px 22px;
+        padding: 15px 18px 13px;
         border: 1px solid rgba(148, 163, 184, 0.35);
         border-radius: 14px;
         background: rgba(15, 23, 42, 0.96);
         text-align: center;
       }
-      #pauseMenu h1 { margin-bottom: 4px; font-size: 22px; }
-      #pauseMenu p { margin: 6px 0 12px; color: #cbd5e1; font-size: 12px; }
+      #pauseMenu h1 { margin-bottom: 2px; font-size: 20px; }
+      #pauseMenu p { margin: 4px 0 9px; color: #cbd5e1; font-size: 11.5px; }
       .pause-actions {
         display: flex;
         justify-content: center;
         gap: 10px;
       }
       .gfx-panel {
-        margin-top: 14px;
-        padding-top: 12px;
+        margin-top: 10px;
+        padding-top: 9px;
         border-top: 1px solid rgba(148, 163, 184, 0.25);
         text-align: left;
       }
@@ -140,10 +141,10 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 8px;
+        margin-bottom: 6px;
       }
       .gfx-header h2 {
-        font-size: 14px;
+        font-size: 13.5px;
         color: #fde68a;
       }
       #gfxResetBtn {
@@ -160,14 +161,14 @@
         display: grid;
         grid-template-columns: repeat(5, 1fr);
         gap: 5px;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
       }
       .gfx-preset-btn {
         background: rgba(30, 41, 59, 0.9);
         color: #cbd5e1;
         border: 1px solid rgba(148, 163, 184, 0.28);
         border-radius: 7px;
-        padding: 6px 4px;
+        padding: 5px 4px;
         font: inherit;
         font-size: 11px;
         font-weight: 600;
@@ -181,16 +182,22 @@
       .gfx-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 9px 12px;
+        gap: 7px 12px;
+      }
+      .gfx-checks-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5px 10px;
+        margin-top: 8px;
       }
       @media (max-width: 480px) {
-        .gfx-grid { grid-template-columns: 1fr; }
+        .gfx-grid, .gfx-checks-grid { grid-template-columns: 1fr; }
       }
       .gfx-row {
         display: flex;
         flex-direction: column;
-        gap: 3px;
-        font-size: 11.5px;
+        gap: 2px;
+        font-size: 11px;
         color: #e2e8f0;
       }
       .gfx-row-top {
@@ -212,22 +219,22 @@
         color: #f8fafc;
         border: 1px solid rgba(148, 163, 184, 0.35);
         border-radius: 6px;
-        padding: 4px 6px;
+        padding: 3px 6px;
         font: inherit;
-        font-size: 11.5px;
+        font-size: 11px;
       }
       .gfx-check-row {
-        margin-top: 9px;
+        margin-top: 0;
         display: flex;
         align-items: center;
-        gap: 7px;
-        font-size: 12px;
+        gap: 6px;
+        font-size: 11px;
         color: #cbd5e1;
       }
       .gfx-check-row input { accent-color: #22c55e; }
       .cache-panel {
-        margin-top: 10px;
-        padding-top: 10px;
+        margin-top: 8px;
+        padding-top: 8px;
         border-top: 1px solid rgba(148, 163, 184, 0.22);
         display: flex;
         flex-wrap: wrap;
@@ -900,13 +907,19 @@
         body.modal-open #mobileControls { display: none; }
 
         #badge {
-          top: calc(max(8px, env(safe-area-inset-top)) + 36px);
-          right: max(8px, env(safe-area-inset-right));
-          left: auto;
-          max-width: 48vw;
-          font-size: 10.5px;
-          padding: 5px 9px;
-          text-align: right;
+          top: calc(max(8px, env(safe-area-inset-top)) + 30px);
+          left: max(8px, env(safe-area-inset-left));
+          right: auto;
+          max-width: calc(100vw - 174px);
+          font-size: 10px;
+          padding: 4px 8px;
+          text-align: left;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        #mobileChatBtn {
+          display: none !important;
         }
         #mpPanel {
           top: max(8px, env(safe-area-inset-top));
@@ -975,7 +988,7 @@
       }
       #mobileQuickBar {
         position: fixed;
-        top: calc(max(8px, env(safe-area-inset-top)) + 42px);
+        top: calc(max(8px, env(safe-area-inset-top)) + 64px);
         right: max(8px, env(safe-area-inset-right));
         max-width: calc(100vw - 16px);
         display: flex;
@@ -983,8 +996,11 @@
         flex-wrap: wrap;
         justify-content: flex-end;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
         pointer-events: none;
+      }
+      #mobileChatBtn {
+        display: none;
       }
       .mobile-pill-btn {
         pointer-events: auto;
@@ -993,9 +1009,9 @@
         color: #f8fafc;
         border: 1px solid rgba(148, 163, 184, 0.32);
         border-radius: 999px;
-        padding: 7px 12px;
+        padding: 5px 10px;
         font: inherit;
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 600;
         cursor: pointer;
       }
@@ -1304,6 +1320,7 @@
         display: flex;
         flex-direction: column;
         gap: 14px;
+        transform: translateZ(0);
       }
       .mg-section {
         border: 1px solid rgba(148, 163, 184, 0.24);
@@ -1321,8 +1338,12 @@
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
+        position: relative;
+        z-index: 2;
       }
       .mg-btn {
+        position: relative;
+        z-index: 2;
         border: 1px solid rgba(148, 163, 184, 0.3);
         background: #334155;
         color: #f8fafc;
@@ -1536,22 +1557,24 @@
               </select>
             </label>
           </div>
-          <label class="gfx-check-row">
-            <input id="gfxAutoFps" type="checkbox" checked />
-            <span>Auto FPS Guard (auto-scales down if laggy)</span>
-          </label>
-          <label class="gfx-check-row">
-            <input id="gfxBloomEnabled" type="checkbox" />
-            <span>Bloom Glow (PC High/Ultra — heavier on GPU)</span>
-          </label>
-          <label class="gfx-check-row">
-            <input id="settingFloatingChat" type="checkbox" checked />
-            <span>Floating Chat Feed (show messages on left edge)</span>
-          </label>
-          <label class="gfx-check-row">
-            <input id="settingAudioEnabled" type="checkbox" checked />
-            <span>Sound Effects (procedural Web Audio)</span>
-          </label>
+          <div class="gfx-checks-grid">
+            <label class="gfx-check-row">
+              <input id="gfxAutoFps" type="checkbox" checked />
+              <span>Auto FPS Guard</span>
+            </label>
+            <label class="gfx-check-row">
+              <input id="gfxBloomEnabled" type="checkbox" />
+              <span>Bloom Glow (High/Ultra PC)</span>
+            </label>
+            <label class="gfx-check-row">
+              <input id="settingFloatingChat" type="checkbox" checked />
+              <span>Floating Chat Feed</span>
+            </label>
+            <label class="gfx-check-row">
+              <input id="settingAudioEnabled" type="checkbox" checked />
+              <span>Sound Effects (SFX)</span>
+            </label>
+          </div>
           <label class="gfx-row" style="margin-top:6px;">
             <div class="gfx-row-top"><span>SFX Volume</span><span id="settingAudioVolVal" class="gfx-val">45%</span></div>
             <input id="settingAudioVol" type="range" min="0" max="1" step="0.05" value="0.45" />

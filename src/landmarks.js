@@ -1288,12 +1288,19 @@ export function createGate1() {
       { text: 'JNANADWEEPA COLLEGE CAMPUS · GATE 1', color: '#93c5fd', font: 'bold 20px system-ui, sans-serif', y: 132 },
     ],
   });
+  const archSignMat = new THREE.MeshStandardMaterial({
+    map: archTex,
+    emissive: 0xffffff,
+    emissiveMap: archTex,
+    emissiveIntensity: 0.42,
+    roughness: 0.55,
+  });
   const archBoard = new THREE.Mesh(
     new THREE.BoxGeometry(rightSpan + 0.8, 1.5, 0.35),
     [
       ironMat, ironMat, ironMat, ironMat,
-      new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.6 }),
-      new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.6 }),
+      archSignMat,
+      archSignMat,
     ]
   );
   archBoard.position.set(rightCenter, 5.1, 0);

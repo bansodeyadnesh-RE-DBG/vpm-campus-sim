@@ -3498,7 +3498,17 @@ async function loadCampus() {
   updateLightPool(true);
 
   if (teleportPoints.gate1) {
-    teleportTo(teleportPoints.gate1);
+    const jitter = (Math.random() - 0.5) * 4.8;
+    const g1dx = teleportPoints.gate1.lookX - teleportPoints.gate1.x;
+    const g1dz = teleportPoints.gate1.lookZ - teleportPoints.gate1.z;
+    const g1len = Math.hypot(g1dx, g1dz) || 1;
+    const perpX = -g1dz / g1len;
+    const perpZ = g1dx / g1len;
+    teleportTo({
+      ...teleportPoints.gate1,
+      x: teleportPoints.gate1.x + perpX * jitter,
+      z: teleportPoints.gate1.z + perpZ * jitter,
+    });
   } else {
     player.position.set(bestSpawn.x, 0, bestSpawn.z);
     snapFollowCamera();
@@ -4588,7 +4598,7 @@ window.addEventListener('resize', () => {
 });
 
 // --- Main Loop ---
-const clock = new THREE.Clock();
+let lastFrameTimeMs = performance.now();
 const forward = new THREE.Vector3();
 const right = new THREE.Vector3();
 const moveDir = new THREE.Vector3();
@@ -5226,7 +5236,9 @@ let smoothDt = 1 / 60;
 
 function animate() {
   requestAnimationFrame(animate);
-  const rawDt = clock.getDelta();
+  const nowMs = performance.now();
+  const rawDt = Math.max(0, (nowMs - lastFrameTimeMs) / 1000);
+  lastFrameTimeMs = nowMs;
   const clampedDt = Math.min(rawDt, 0.04);
   smoothDt = smoothDt * 0.65 + clampedDt * 0.35;
   const dt = smoothDt;

@@ -47,6 +47,7 @@ function showErrorUI(err) {
   }
   if (titleEl) titleEl.textContent = 'Could Not Start Campus';
   if (barEl) barEl.style.width = `${Math.max(12, Math.min(95, lastProgressPct))}%`;
+  if (pctEl) pctEl.textContent = 'Error';
   if (statusEl) statusEl.textContent = 'Graphics initialization or module load failed.';
   const msg = String(err?.message || err || 'Unknown error');
   const isWebgl = /webgl|context|gpu|shader/i.test(msg);
