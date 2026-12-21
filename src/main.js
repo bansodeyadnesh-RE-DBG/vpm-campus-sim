@@ -544,7 +544,8 @@ const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(2000, 2000),
   new THREE.MeshStandardMaterial({
     map: createGroundTexture(),
-    roughness: 0.95,
+    roughness: 0.9,
+    metalness: 0.02,
   })
 );
 ground.rotation.x = -Math.PI / 2;
@@ -2643,6 +2644,7 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
   };
 
   const gate2Data = createGate2({ tunnelRadius, tunnelLength, sideShedWidth });
+  gate2System = gate2Data;
   gate2Data.group.position.set(gate2Pos.x, 0, gate2Pos.z);
   gate2Data.group.rotation.y = THREE.MathUtils.degToRad(gate2Pos.rotDeg);
   scene.add(gate2Data.group);
@@ -2759,6 +2761,92 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
 
   const rbUV = toUV(rb.cx, rb.cz);
   const maxRbU = Math.max(18, rbUV.u - (rb.avgR || 8.5) - 3.5);
+
+  // Full-width architectural Gate 1 Bridge Deck (dark road + white dashed lane + BOTH left & right brick footpaths!)
+  // Eliminates missing left-side path and hides any water patch poking through the bridge corridor.
+  const bridgeEndU = Math.max(12, rbUV.u - (rb.avgR || 8.5) + 1.2);
+  const bridgeLen = bridgeEndU + 1.2; // overlaps smoothly past gate apron (u = -1.2) into roundabout
+  const bridgeMidU = (bridgeEndU - 1.2) * 0.5;
+  const g1NorthV = toUV(g1DriveNorth.x, g1DriveNorth.z).v;
+  const g1SouthV = toUV(g1DriveSouth.x, g1DriveSouth.z).v;
+  const bridgeCorridorW = Math.max(8.8, Math.abs(g1SouthV - g1NorthV));
+  const bridgeMidV = (g1NorthV + g1SouthV) * 0.5;
+  const bridgeCenterWorld = fromUV(bridgeMidU, bridgeMidV);
+  const bridgeYaw = Math.atan2(E.x, E.z);
+
+  const bridgeGroup = new THREE.Group();
+  bridgeGroup.position.set(bridgeCenterWorld.x, 0, bridgeCenterWorld.z);
+  bridgeGroup.rotation.y = bridgeYaw;
+
+  // Solid concrete sub-deck spanning wall-to-wall (+ slight tuck under walls so zero water leaks!)
+  const subDeck = new THREE.Mesh(
+    new THREE.BoxGeometry(bridgeCorridorW + 0.8, 0.11, bridgeLen),
+    new THREE.MeshStandardMaterial({ color: 0xa6adb5, roughness: 0.9 })
+  );
+  subDeck.position.set(0, 0.052, 0);
+  subDeck.receiveShadow = true;
+  bridgeGroup.add(subDeck);
+
+  // Crisp wide asphalt road centered along bridge
+  const roadW = 4.9;
+  const bridgeRoadTex = roadTex.clone();
+  bridgeRoadTex.wrapS = THREE.RepeatWrapping;
+  bridgeRoadTex.wrapT = THREE.RepeatWrapping;
+  bridgeRoadTex.repeat.set(1, Math.max(2, Math.round(bridgeLen / 6)));
+  bridgeRoadTex.needsUpdate = true;
+  const bridgeRoad = new THREE.Mesh(
+    new THREE.BoxGeometry(roadW, 0.04, bridgeLen + 0.2),
+    new THREE.MeshStandardMaterial({ map: bridgeRoadTex, color: 0x3b424c, roughness: 0.86 })
+  );
+  bridgeRoad.position.set(0, 0.115, 0);
+  bridgeRoad.receiveShadow = true;
+  bridgeGroup.add(bridgeRoad);
+
+  // Subtle white center dashed road markings
+  const dashMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 });
+  for (let dz = -bridgeLen * 0.44; dz <= bridgeLen * 0.44; dz += 3.2) {
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.012, 1.5), dashMat);
+    dash.position.set(0, 0.138, dz);
+    bridgeGroup.add(dash);
+  }
+  // Clean edge lane lines
+  for (const ex of [-roadW * 0.5 + 0.18, roadW * 0.5 - 0.18]) {
+    const edgeLine = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, bridgeLen - 0.4), dashMat);
+    edgeLine.position.set(ex, 0.138, 0);
+    bridgeGroup.add(edgeLine);
+  }
+
+  // Interlocking brick pedestrian footpaths on BOTH LEFT & RIGHT sides + bevelled stone curbs!
+  const sideWalkW = Math.max(1.85, (bridgeCorridorW - roadW) * 0.5);
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xd7d3c8, roughness: 0.82 });
+  const fpTexLeft = footpathTex.clone();
+  fpTexLeft.wrapS = THREE.RepeatWrapping;
+  fpTexLeft.wrapT = THREE.RepeatWrapping;
+  fpTexLeft.repeat.set(1.5, Math.max(3, Math.round(bridgeLen / 3.4)));
+  fpTexLeft.needsUpdate = true;
+  const bridgeFootpathMat = new THREE.MeshStandardMaterial({
+    map: fpTexLeft,
+    roughness: 0.88,
+  });
+  for (const side of [-1, 1]) {
+    const walkX = side * (roadW * 0.5 + sideWalkW * 0.5);
+    const walk = new THREE.Mesh(
+      new THREE.BoxGeometry(sideWalkW + 0.3, 0.09, bridgeLen + 0.1),
+      bridgeFootpathMat
+    );
+    walk.position.set(walkX, 0.14, 0);
+    walk.receiveShadow = true;
+    bridgeGroup.add(walk);
+
+    const curb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.13, bridgeLen + 0.1),
+      curbMat
+    );
+    curb.position.set(side * (roadW * 0.5 + 0.1), 0.15, 0);
+    curb.receiveShadow = true;
+    bridgeGroup.add(curb);
+  }
+  scene.add(bridgeGroup);
 
   const safeCanalU = filledCanalU.map((uVal, idx) => {
     const v = canalVList[idx];
@@ -3745,6 +3833,7 @@ const posLabelEl = document.getElementById('posLabel');
 const seatHintEl = document.getElementById('seatHint');
 const coffeeToastEl = document.getElementById('coffeeToast');
 let bistroSystem = null;
+let gate2System = null;
 let stationerySystem = null;
 let hasCoffee = false;
 let currentHeldItemId = '';
@@ -4043,6 +4132,10 @@ function syncSceneFromTimeState() {
   if (bistroSystem) {
     const nightFactor = Math.min(1.35, (currentTimeState.windowGlow / 0.58) * gScale);
     bistroSystem.updateLighting(nightFactor, currentTimeState.lampColor);
+  }
+  if (gate2System?.updateLighting) {
+    const nf = Math.min(1.35, Math.max(0.25, (currentTimeState.windowGlow / 0.52) * gScale));
+    gate2System.updateLighting(nf);
   }
   stationerySystem?.updateLighting(
     Math.min(1.25, (currentTimeState.windowGlow / 0.58) * gScale),

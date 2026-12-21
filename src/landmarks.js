@@ -1377,13 +1377,25 @@ export function createGate2({
 
   const metalMat = new THREE.MeshStandardMaterial({
     map: createCorrugatedTexture('#8d908a', '#575b56', 5, 7),
-    roughness: 0.56,
-    metalness: 0.36,
+    emissive: 0xcbe6ff,
+    emissiveIntensity: 0.0,
+    roughness: 0.54,
+    metalness: 0.34,
     side: THREE.DoubleSide,
   });
   const ribMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.45 });
-  const sideWallMat = new THREE.MeshStandardMaterial({ color: 0xd9ceba, roughness: 0.88 });
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x8e959e, roughness: 0.92 });
+  const sideWallMat = new THREE.MeshStandardMaterial({
+    color: 0xd9ceba,
+    emissive: 0xdbeafe,
+    emissiveIntensity: 0.0,
+    roughness: 0.88,
+  });
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa2ab,
+    emissive: 0xcfe8ff,
+    emissiveIntensity: 0.0,
+    roughness: 0.88,
+  });
   const gateGoldMat = new THREE.MeshStandardMaterial({ color: 0xa6803c, metalness: 0.48, roughness: 0.48 });
 
   const floor = new THREE.Mesh(new THREE.BoxGeometry(R * 2 + 1.4, 0.14, L + 16), floorMat);
@@ -1473,10 +1485,14 @@ export function createGate2({
       { text: 'B.Sc. HOSPITALITY STUDIES', color: '#0f172a', font: 'bold 34px system-ui, sans-serif', y: 118 },
     ],
   });
-  const topBanner = new THREE.Mesh(
-    new THREE.BoxGeometry(bannerW, 2.0, 0.18),
-    new THREE.MeshStandardMaterial({ map: topBannerTex, roughness: 0.7 })
-  );
+  const topBannerMat = new THREE.MeshStandardMaterial({
+    map: topBannerTex,
+    emissive: 0xeef6ff,
+    emissiveMap: topBannerTex,
+    emissiveIntensity: 0.12,
+    roughness: 0.65,
+  });
+  const topBanner = new THREE.Mesh(new THREE.BoxGeometry(bannerW, 2.0, 0.18), topBannerMat);
   topBanner.position.set(0, eaveHeight + R * 0.62, -0.6);
   group.add(topBanner);
 
@@ -1489,10 +1505,14 @@ export function createGate2({
       { text: "VPM'S POLYTECHNIC · IT CENTRE", color: '#3f3f46', font: 'bold 18px system-ui, sans-serif', y: 158 },
     ],
   });
-  const yellowBanner = new THREE.Mesh(
-    new THREE.BoxGeometry(bannerW + 0.5, 1.95, 0.18),
-    new THREE.MeshStandardMaterial({ map: yellowBannerTex, roughness: 0.7 })
-  );
+  const yellowBannerMat = new THREE.MeshStandardMaterial({
+    map: yellowBannerTex,
+    emissive: 0xfefce8,
+    emissiveMap: yellowBannerTex,
+    emissiveIntensity: 0.12,
+    roughness: 0.65,
+  });
+  const yellowBanner = new THREE.Mesh(new THREE.BoxGeometry(bannerW + 0.5, 1.95, 0.18), yellowBannerMat);
   yellowBanner.position.set(0, eaveHeight + R * 0.62 - 2.1, -0.6);
   group.add(yellowBanner);
 
@@ -1543,16 +1563,102 @@ export function createGate2({
   rightLeaf.rotation.y = Math.PI / 2 + 0.1;
   group.add(rightLeaf);
 
+  // Crisp white laboratory-style LED batten fixtures + glowing cones + floor bounce pools
+  const fixtureHousingMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.65, roughness: 0.35 });
   const tubeMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0xfef3c7,
-    emissiveIntensity: 0.95,
+    color: 0xf8fcff,
+    emissive: 0xdbeafe,
+    emissiveIntensity: 1.8,
+    roughness: 0.2,
   });
-  for (let lz = -3.2; lz >= -L + 3.0; lz -= 4.8) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 0.24), tubeMat);
-    lamp.position.set(0, eaveHeight + R - 0.7, lz);
-    group.add(lamp);
+  const poolTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const gr = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(240, 249, 255, 1)');
+    gr.addColorStop(0.45, 'rgba(191, 219, 254, 0.52)');
+    gr.addColorStop(1, 'rgba(191, 219, 254, 0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const coneTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const gr = ctx.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, 'rgba(235, 246, 255, 0.9)');
+    gr.addColorStop(0.32, 'rgba(219, 234, 254, 0.42)');
+    gr.addColorStop(0.75, 'rgba(191, 219, 254, 0.08)');
+    gr.addColorStop(1, 'rgba(191, 219, 254, 0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, 0, 16, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const poolMat = new THREE.MeshBasicMaterial({
+    map: poolTex,
+    color: 0xeef6ff,
+    transparent: true,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const coneMat = new THREE.MeshBasicMaterial({
+    map: coneTex,
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.07,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.FrontSide,
+  });
+
+  const tunnelLampPositions = [];
+  for (let lz = -3.4; lz >= -L + 3.0; lz -= 4.8) {
+    tunnelLampPositions.push(lz);
+    const battenY = eaveHeight + R - 0.65;
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 0.42), fixtureHousingMat);
+    housing.position.set(0, battenY + 0.08, lz);
+    group.add(housing);
+    for (const tz of [-0.1, 0.1]) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.09, 0.12), tubeMat);
+      lamp.position.set(0, battenY, lz + tz);
+      group.add(lamp);
+    }
+    // Downward soft laboratory light cone (zero shadow cost!)
+    const coneH = Math.max(4.5, battenY - 0.4);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 5.2, coneH, 16, 1, true), coneMat);
+    cone.position.set(0, battenY - coneH / 2, lz);
+    group.add(cone);
+
+    // Bright cool-white floor bounce pool so scooters/player/floor gleam even on Low/mobile!
+    const bounce = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 9.5), poolMat);
+    bounce.rotation.x = -Math.PI / 2;
+    bounce.position.set(0, 0.16, lz);
+    group.add(bounce);
   }
+
+  // Real cool-white PointLights inside Gate 2 tunnel (auto-managed by dynamic light pool in main.js!)
+  const tunnelLights = [];
+  for (const lz of [-L * 0.25, -L * 0.72]) {
+    const pl = new THREE.PointLight(0xeef6ff, 14, 34, 1.45);
+    pl.position.set(0, eaveHeight + R * 0.62, lz);
+    group.add(pl);
+    tunnelLights.push(pl);
+  }
+
+  // Subtle side-entrance rim pool right at the gate threshold so approaching vehicles/signs read cleanly
+  const entryPool = new THREE.Mesh(new THREE.PlaneGeometry(16, 10), poolMat);
+  entryPool.rotation.x = -Math.PI / 2;
+  entryPool.position.set(0, 0.155, 1.8);
+  group.add(entryPool);
 
   const scooterColors = [0x475569, 0xe2e8f0, 0x991b1b, 0x1e3a8a];
   scooterColors.forEach((col, i) => {
@@ -1568,6 +1674,24 @@ export function createGate2({
   group.add(auto);
   colliderBoxes.push({ cx: R * 0.68, cz: 2.4, hw: 1.2, hd: 1.35 });
 
+  // Batch only static meshes while keeping PointLights & glow materials live!
   batchGroupMeshes(group);
-  return { group, colliderBoxes, leftWallX, rightWallX, tunnelRadius: R, tunnelLength: L };
+
+  function updateLighting(nightFactor = 0.5) {
+    const nf = Math.max(0.25, Math.min(1.4, nightFactor));
+    tubeMat.emissiveIntensity = 1.0 + nf * 1.45;
+    poolMat.opacity = 0.04 + nf * 0.13;
+    coneMat.opacity = 0.02 + nf * 0.06;
+    sideWallMat.emissiveIntensity = 0.04 + nf * 0.13;
+    metalMat.emissiveIntensity = 0.02 + nf * 0.085;
+    floorMat.emissiveIntensity = 0.03 + nf * 0.095;
+    topBannerMat.emissiveIntensity = 0.12 + nf * 0.4;
+    yellowBannerMat.emissiveIntensity = 0.12 + nf * 0.4;
+    for (const pl of tunnelLights) {
+      pl.intensity = 4.5 + nf * 9.5;
+    }
+  }
+  updateLighting(0.5);
+
+  return { group, colliderBoxes, leftWallX, rightWallX, tunnelRadius: R, tunnelLength: L, updateLighting };
 }
