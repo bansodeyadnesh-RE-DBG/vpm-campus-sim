@@ -807,6 +807,7 @@ const ArchitecturalUVGenerator = {
 const buildingColliders = [];
 const clickableBuildings = [];
 const buildingFootprints = []; // { id, name, outer, minX, maxX, minZ, maxZ, cx, cz, diag }
+let brimsGroundSplitFootprints = null;
 const interiorFloorAreas = [];
 const computerLabSeats = [];
 const waterFootprints = [];
@@ -939,7 +940,7 @@ function getSortedOpeningRanges(length, openings) {
   return ranges;
 }
 
-function registerPolygonCollider(rings, opening = null) {
+function registerPolygonCollider(rings, opening = null, heightRange = null) {
   const worldRings = rings.map((ring) => ringToWorldXZ(ring));
   const segments = [];
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -1009,7 +1010,12 @@ function registerPolygonCollider(rings, opening = null) {
       }
     }
   }
-  buildingColliders.push({ minX, maxX, minZ, maxZ, segments });
+  const rec = { minX, maxX, minZ, maxZ, segments };
+  if (heightRange) {
+    rec.minY = heightRange.minY;
+    rec.maxY = heightRange.maxY;
+  }
+  buildingColliders.push(rec);
 }
 
 function registerWallSegmentCollider(ax, az, bx, bz, halfThick = 0.3) {
@@ -3485,8 +3491,78 @@ async function loadCampus() {
       }
       let buildingMeshes;
       let center;
+      let brimsSplitPolys = null;
 
-      if (doorway) {
+      if (id === 'way/352965428' && poly[0] && poly[0].length >= 58 && height > FLOOR_HEIGHT * 2.2) {
+        // Carve TWO walkable 2-floor arch passages flanking the BRIMS grand stairs:
+        //   - North passage (between ring edges 47..48 and 36..37)
+        //   - South passage (between ring edges 52..53 and 24..25)
+        // Upper floors (y >= 2 * FLOOR_HEIGHT) remain completely solid overhead bridging the wings!
+        const r0 = poly[0];
+        const cutH = FLOOR_HEIGHT * 2;
+        const northPoly = [[...r0.slice(37, 48), r0[37]]];
+        const midPoly = [[...r0.slice(25, 37), ...r0.slice(48, 53), r0[25]]];
+        const southPoly = [[...r0.slice(53, 58), ...r0.slice(0, 25), r0[53]]];
+        brimsSplitPolys = [northPoly, midPoly, southPoly];
+
+        buildingMeshes = [];
+        for (const subPoly of brimsSplitPolys) {
+          const subGeo = new THREE.ExtrudeGeometry(buildShape(subPoly), {
+            depth: cutH,
+            bevelEnabled: false,
+            UVGenerator: ArchitecturalUVGenerator,
+          });
+          subGeo.rotateX(-Math.PI / 2);
+          const subMesh = new THREE.Mesh(subGeo, [roofMat, wallMat]);
+          subMesh.castShadow = true;
+          subMesh.receiveShadow = true;
+          buildingMeshes.push(subMesh);
+        }
+
+        // Upper solid floors (exact integer multiple of FLOOR_HEIGHT so windows line up cleanly!)
+        const upperGeo = new THREE.ExtrudeGeometry(buildShape(poly), {
+          depth: height - cutH,
+          bevelEnabled: false,
+          UVGenerator: ArchitecturalUVGenerator,
+        });
+        upperGeo.rotateX(-Math.PI / 2);
+        const upperMesh = new THREE.Mesh(upperGeo, [roofMat, wallMat]);
+        upperMesh.position.y = cutH;
+        upperMesh.castShadow = true;
+        upperMesh.receiveShadow = true;
+        upperGeo.computeBoundingBox();
+        center = new THREE.Vector3();
+        upperGeo.boundingBox.getCenter(center);
+        center.y += cutH;
+        buildingMeshes.push(upperMesh);
+
+        // Save split ground-level footprints for smart A* pathfinding shortcuts!
+        brimsGroundSplitFootprints = brimsSplitPolys.map((sp, idx) =>
+          makeFootprintRecord(sp, { id: `way/352965428#wing${idx}`, name: displayName })
+        );
+
+        // Subtle granite threshold floor slab under each carved archway
+        const thresholdMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ab, roughness: 0.86 });
+        for (const pIdx of [
+          [47, 48, 36, 37],
+          [52, 53, 24, 25],
+        ]) {
+          const wPts = pIdx.map((vi) => {
+            const m = lonLatToMeters(r0[vi][0], r0[vi][1]);
+            return { x: m.x, z: -m.y };
+          });
+          const pShape = new THREE.Shape();
+          pShape.moveTo(wPts[0].x, -wPts[0].z);
+          for (let k = 1; k < wPts.length; k++) pShape.lineTo(wPts[k].x, -wPts[k].z);
+          pShape.closePath();
+          const pGeo = new THREE.ShapeGeometry(pShape);
+          pGeo.rotateX(-Math.PI / 2);
+          const pMesh = new THREE.Mesh(pGeo, thresholdMat);
+          pMesh.position.y = 0.048;
+          pMesh.receiveShadow = true;
+          scene.add(pMesh);
+        }
+      } else if (doorway) {
         buildingMeshes = createHollowBuildingShell(poly, height, wallMat, roofMat, doorway);
         center = new THREE.Vector3(fp.cx, height / 2, fp.cz);
       } else {
@@ -3521,7 +3597,15 @@ async function loadCampus() {
           clickableBuildings.push(mesh);
         }
       }
-      registerPolygonCollider(poly, doorway);
+      if (brimsSplitPolys) {
+        const cutH = FLOOR_HEIGHT * 2;
+        for (const subPoly of brimsSplitPolys) {
+          registerPolygonCollider(subPoly, null, { minY: 0, maxY: cutH - 0.1 });
+        }
+        registerPolygonCollider(poly, null, { minY: cutH, maxY: height });
+      } else {
+        registerPolygonCollider(poly, doorway);
+      }
       addRoofDetails(fp.outer, height, trimMat, override.hasWaterTanks ?? floors >= 3);
 
       if (bestEdge) {
@@ -3820,9 +3904,12 @@ async function loadCampus() {
     pfMinZ = Math.min(pfMinZ, p.z - 35);
     pfMaxZ = Math.max(pfMaxZ, p.z + 35);
   }
+  const pfBuildings = brimsGroundSplitFootprints
+    ? buildingFootprints.filter((b) => b.id !== 'way/352965428').concat(brimsGroundSplitFootprints)
+    : buildingFootprints;
   const campusPathfinder = createCampusPathfinder({
     bounds: { minX: pfMinX, maxX: pfMaxX, minZ: pfMinZ, maxZ: pfMaxZ },
-    buildings: buildingFootprints,
+    buildings: pfBuildings,
     waters: waterFootprints,
     roads: roadSegments,
     wallSegments: compoundWallSegments,
