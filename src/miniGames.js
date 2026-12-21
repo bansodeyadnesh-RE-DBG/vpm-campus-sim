@@ -78,6 +78,7 @@ export function createMiniGamesManager({
   onTeleportToGate1,
   onToast,
   onModalVisibilityChange,
+  audio,
 }) {
   // --- 3D Soccer Ball + Ground Contact Shadow ---
   const ballGeo = new THREE.SphereGeometry(0.36, 18, 14);
@@ -403,6 +404,7 @@ export function createMiniGamesManager({
           power: isPenalty ? 21.0 : 16.5,
           lift: isPenalty ? 3.1 : 2.6,
         });
+        audio?.playKick?.();
         kickCooldown = 0.25;
         return true;
       }
@@ -449,12 +451,15 @@ export function createMiniGamesManager({
       } else if (msg.event === 'goal') {
         const col = msg.team === 'blue' ? '#60a5fa' : '#f87171';
         showBanner(`GOAL! ${msg.team.toUpperCase()} (${msg.scoreBlue}-${msg.scoreRed})`, col, 2400);
+        audio?.playGoal?.();
         if (msg.scorer) onToast?.(`⚽ GOAL by ${msg.scorer} for ${msg.team.toUpperCase()}!`);
       } else if (msg.event === 'miss') {
         showBanner('MISSED / SAVED!', '#fbbf24', 1600);
+        audio?.playTick?.();
       } else if (msg.event === 'ended') {
         const title = msg.winner === 'draw' ? `DRAW ${msg.scoreBlue}-${msg.scoreRed}` : `${msg.winner.toUpperCase()} WINS! ${msg.scoreBlue}-${msg.scoreRed}`;
         showBanner(title, '#34d399', 4000);
+        audio?.playGoal?.();
         onToast?.(`🏆 Football Finished: ${title}`);
       }
       return true;
@@ -483,13 +488,16 @@ export function createMiniGamesManager({
         onToast?.(`🕵️ Hide & Seek started by ${msg.by || 'host'}! Nametags hidden!`);
       } else if (msg.event === 'seeking') {
         showBanner('SEEKERS RELEASED!', '#f97316', 2600);
+        audio?.playTick?.();
         onToast?.('🚨 Seekers are loose across campus! Stay hidden!');
       } else if (msg.event === 'caught') {
         showBanner(`${msg.hiderName} CAUGHT!`, '#fbbf24', 2200);
+        audio?.playCatch?.();
         onToast?.(`🎯 ${msg.seekerName} caught ${msg.hiderName}!`);
       } else if (msg.event === 'ended') {
         const txt = msg.winner === 'seekers' ? 'SEEKERS WIN!' : 'HIDERS WIN!';
         showBanner(txt, msg.winner === 'seekers' ? '#f43f5e' : '#34d399', 4500);
+        audio?.playGoal?.();
         onToast?.(`🏆 Hide & Seek Over: ${txt}`);
       }
       return true;

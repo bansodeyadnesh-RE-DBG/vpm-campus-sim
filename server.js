@@ -474,6 +474,13 @@ function sanitizeColor(raw, indexHint = 0) {
   return SHIRT_COLORS[indexHint % SHIRT_COLORS.length];
 }
 
+const VALID_HELD_ITEMS = new Set(['', 'coffee', 'print', 'notebook', 'sheets', 'dairy', 'wafer']);
+
+function sanitizeHeldItem(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  return VALID_HELD_ITEMS.has(s) ? s : '';
+}
+
 function sanitizeGender(raw) {
   return raw === 'female' ? 'female' : 'male';
 }
@@ -638,6 +645,7 @@ wss.on('connection', (ws) => {
   const id = randomUUID().slice(0, 8);
   let joined = false;
   let lastChatAt = 0;
+  let lastThrowAt = 0;
 
   ws.isAlive = true;
   ws.on('pong', () => {
@@ -668,6 +676,7 @@ wss.on('connection', (ws) => {
         isSeated: false,
         seatIndex: Number.isInteger(msg.seatIndex) ? msg.seatIndex : -1,
         hasCoffee: false,
+        heldItem: '',
       };
 
       const isNew = !joined;
@@ -714,7 +723,9 @@ wss.on('connection', (ws) => {
       player.isSprinting = Boolean(msg.isSprinting);
       player.isSeated = Boolean(msg.isSeated);
       player.seatIndex = Number.isInteger(msg.seatIndex) ? msg.seatIndex : -1;
-      player.hasCoffee = Boolean(msg.hasCoffee);
+      const incomingHeld = sanitizeHeldItem(msg.heldItem);
+      player.hasCoffee = Boolean(msg.hasCoffee) || incomingHeld === 'coffee';
+      player.heldItem = incomingHeld || (player.hasCoffee ? 'coffee' : '');
 
       broadcast(
         {
@@ -729,6 +740,28 @@ wss.on('connection', (ws) => {
           isSeated: player.isSeated,
           seatIndex: player.seatIndex,
           hasCoffee: player.hasCoffee,
+          heldItem: player.heldItem,
+        },
+        id
+      );
+      return;
+    }
+
+    if (msg.type === 'item_throw') {
+      const now = Date.now();
+      if (now - lastThrowAt < 220) return;
+      const itemId = sanitizeHeldItem(msg.itemId);
+      if (!itemId) return;
+      lastThrowAt = now;
+      broadcast(
+        {
+          type: 'item_throw',
+          id,
+          itemId,
+          x: clampCoord(msg.x, -2000, 2000, player.x),
+          y: clampCoord(msg.y, -50, 200, player.y + 1.35),
+          z: clampCoord(msg.z, -2000, 2000, player.z),
+          yaw: clampCoord(msg.yaw, -100, 100, player.yaw),
         },
         id
       );

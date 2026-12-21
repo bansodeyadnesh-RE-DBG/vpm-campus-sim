@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createAudioEngine } from './audio.js';
 import {
   FACADE_PALETTES,
   BUILDING_OVERRIDES,
@@ -92,18 +97,50 @@ const camera = new THREE.PerspectiveCamera(
 );
 camera.position.set(140, 140, 180);
 
+const DEBUG_MODE =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).has('debug');
+if (typeof document !== 'undefined') {
+  document.body.classList.toggle('debug-mode', DEBUG_MODE);
+}
+
+const audio = createAudioEngine();
+
 const isMobileDevice =
   typeof window !== 'undefined' &&
   (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
 
+function createSafeWebGLRenderer() {
+  const attempts = [
+    { antialias: true, powerPreference: 'high-performance', stencil: false, alpha: false },
+    { antialias: false, powerPreference: 'default', stencil: false, alpha: false },
+    {
+      antialias: false,
+      powerPreference: 'default',
+      stencil: false,
+      alpha: false,
+      failIfMajorPerformanceCaveat: false,
+    },
+  ];
+  let lastErr = null;
+  for (const opts of attempts) {
+    try {
+      return new THREE.WebGLRenderer(opts);
+    } catch (err) {
+      lastErr = err;
+      console.warn('WebGLRenderer attempt failed:', opts, err);
+    }
+  }
+  throw new Error(
+    `Error creating WebGL context: ${lastErr?.message || 'WebGL is unavailable on this browser or GPU.'}`
+  );
+}
+
 let activeGraphics = loadSavedGraphicsConfig(isMobileDevice, window.devicePixelRatio || 1);
-const renderer = new THREE.WebGLRenderer({
-  antialias: true,
-  powerPreference: 'high-performance',
-  stencil: false,
-  alpha: false,
-});
+const renderer = createSafeWebGLRenderer();
+let bloomComposer = null;
+let bloomPass = null;
 const maxDeviceAniso = renderer.capabilities.getMaxAnisotropy?.() || 4;
 let currentAnisotropy = Math.min(
   activeGraphics.preset === 'high' || activeGraphics.preset === 'ultra'
@@ -3495,6 +3532,7 @@ const coffeeToastEl = document.getElementById('coffeeToast');
 let bistroSystem = null;
 let stationerySystem = null;
 let hasCoffee = false;
+let currentHeldItemId = '';
 let heldSnackMesh = null;
 let sipTimer = 0;
 let baristaWaveTimer = 0;
@@ -3620,6 +3658,31 @@ function syncSceneFromTimeState() {
   const polyNightFactor = Math.min(1, (currentTimeState.windowGlow / 0.9) * gScale);
   polytechnicFrontageLighting?.(polyNightFactor, currentTimeState.lampColor);
   polytechnicInteriorSystem?.updateLighting(polyNightFactor, currentTimeState.lampColor);
+
+  if (bloomPass) {
+    bloomPass.strength = currentTimeState.bloomStrength * (0.6 + 0.4 * gScale);
+    bloomPass.threshold = currentTimeState.bloomThreshold;
+    bloomPass.radius = currentTimeState.bloomRadius;
+  }
+}
+
+function ensureBloomPipeline() {
+  if (!activeGraphics.bloomEnabled) return null;
+  if (!bloomComposer) {
+    bloomComposer = new EffectComposer(renderer);
+    bloomComposer.setPixelRatio(renderer.getPixelRatio());
+    bloomComposer.setSize(window.innerWidth, window.innerHeight);
+    bloomComposer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      currentTimeState.bloomStrength * (0.6 + 0.4 * activeGraphics.glowIntensity),
+      currentTimeState.bloomRadius,
+      currentTimeState.bloomThreshold
+    );
+    bloomComposer.addPass(bloomPass);
+    bloomComposer.addPass(new OutputPass());
+  }
+  return bloomComposer;
 }
 
 function setTimeStateFromPreset(state, preset) {
@@ -3796,11 +3859,30 @@ function getNearestComputerLabSeat(maxDistance) {
   return nearest;
 }
 
+function disposeObject3D(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach((m) => m.dispose());
+      } else {
+        obj.material.dispose();
+      }
+    }
+  });
+}
+
 const multiplayer = createMultiplayerManager({
   scene,
   createAvatar: (opts = {}) => createAvatar({ ...opts, castShadow: !isMobileDevice }),
   applyAvatarSeed,
   createCoffeeCup: createCoffeeCupMesh,
+  createHeldItem: (id) => createHeldItemMesh(id),
+  onRemoteThrow: (msg) => {
+    spawnThrownProp(msg.itemId, msg.x, msg.y, msg.z, msg.yaw);
+    audio.playThrow();
+  },
   setAvatarSeatedPose,
   getLocalState: () => ({
     x: player.position.x,
@@ -3812,6 +3894,7 @@ const multiplayer = createMultiplayerManager({
     isSeated: Boolean(seatedAt),
     seatIndex: seatedSeatIndex,
     hasCoffee,
+    heldItem: currentHeldItemId,
   }),
   onLocalProfileChange: (profile) => {
     applyAvatarSeed(player, profile.name, profile.shirtColor, profile.gender);
@@ -3852,6 +3935,7 @@ const miniGames = createMiniGamesManager({
   onTeleportToTurf: () => teleportTo(teleportPoints.turf, { force: true }),
   onTeleportToGate1: () => teleportTo(teleportPoints.gate1, { force: true }),
   onToast: showCoffeeToast,
+  audio,
   onModalVisibilityChange: (open) => {
     if (open && paused) {
       paused = false;
@@ -3892,7 +3976,10 @@ function triggerJump() {
     player.position.z,
     player.position.y
   );
-  if (player.position.y <= floorHeight + 0.01) velocityY = 7.2;
+  if (player.position.y <= floorHeight + 0.01) {
+    velocityY = 7.2;
+    audio.playJump();
+  }
 }
 
 function cycleTimeOfDay() {
@@ -3941,6 +4028,7 @@ function isNearStationery() {
 
 const stationeryModalEl = document.getElementById('stationeryModal');
 const shopBalanceBadgeEl = document.getElementById('shopBalanceBadge');
+const shopRefillBtnEl = document.getElementById('shopRefillBtn');
 const shopBagSummaryEl = document.getElementById('shopBagSummary');
 const shopItemsListEl = document.getElementById('shopItemsList');
 const shopCloseBtnEl = document.getElementById('shopCloseBtn');
@@ -3975,6 +4063,12 @@ function closeStationeryShop() {
 }
 
 shopCloseBtnEl?.addEventListener('click', closeStationeryShop);
+shopRefillBtnEl?.addEventListener('click', () => {
+  studentCoins += 100;
+  updateShopUI();
+  audio.playPurchase();
+  showCoffeeToast('💳 Added +₹100 campus allowance!');
+});
 
 // --- Inventory Hotbar (Equip / Unequip / Throw 3D Props) ---
 const ITEM_DEFS = {
@@ -3985,8 +4079,16 @@ const ITEM_DEFS = {
   dairy: { id: 'dairy', label: 'Dairy Chocolate', icon: '🍫', color: 0x6d28d9 },
   wafer: { id: 'wafer', label: 'Wafer Chocolate', icon: '🍫', color: 0xdc2626 },
 };
-const SLOT_PLACEHOLDERS = ['☕', '📓', '', ''];
-const inventorySlots = [null, null, null, null];
+const SLOT_PLACEHOLDERS = ['☕', '🖨️', '📓', '📐', '🍫', '🍫'];
+const ITEM_SLOT_MAP = {
+  coffee: 0,
+  print: 1,
+  notebook: 2,
+  sheets: 3,
+  dairy: 4,
+  wafer: 5,
+};
+const inventorySlots = [null, null, null, null, null, null];
 let equippedSlotIndex = -1;
 let heldItemMesh = null;
 const thrownProps = [];
@@ -4046,12 +4148,15 @@ function createHeldItemMesh(itemId) {
 function syncEquippedHandMesh() {
   if (heldItemMesh) {
     player.userData.rightArm.remove(heldItemMesh);
+    disposeObject3D(heldItemMesh);
     heldItemMesh = null;
   }
   heldSnackMesh = null;
   const active = equippedSlotIndex >= 0 ? inventorySlots[equippedSlotIndex] : null;
-  const nowCoffee = Boolean(active && active.id === 'coffee');
-  const coffeeChanged = hasCoffee !== nowCoffee;
+  const nextHeldId = active ? active.id : '';
+  const nowCoffee = nextHeldId === 'coffee';
+  const heldChanged = currentHeldItemId !== nextHeldId || hasCoffee !== nowCoffee;
+  currentHeldItemId = nextHeldId;
   hasCoffee = nowCoffee;
 
   if (active) {
@@ -4066,10 +4171,18 @@ function syncEquippedHandMesh() {
     player.userData.rightArm.add(mesh);
     heldItemMesh = mesh;
   }
-  if (coffeeChanged) multiplayer.syncNow();
+  if (heldChanged) multiplayer.syncNow();
 }
 
 function renderInventoryUI() {
+  const emptyHints = [
+    'Coffee slot (grab at Cafe)',
+    'Lab Manual slot (Stationery Shop)',
+    'Notebook & Pens slot (Stationery Shop)',
+    'Drawing Sheets slot (Stationery Shop)',
+    'Dairy Chocolate slot (Stationery Shop)',
+    'Wafer Chocolate slot (Stationery Shop)',
+  ];
   for (let i = 0; i < invSlotEls.length; i++) {
     const el = invSlotEls[i];
     const slot = inventorySlots[i];
@@ -4082,11 +4195,7 @@ function renderInventoryUI() {
     if (countEl) countEl.textContent = slot && slot.count > 1 ? `×${slot.count}` : '';
     el.title = slot
       ? `${slot.label}${equippedSlotIndex === i ? ' (Equipped — tap to unequip)' : ' (Tap to equip)'}`
-      : i === 0
-        ? 'Coffee slot (grab at Cafe)'
-        : i === 1
-          ? 'Stationery slot (buy at Stationery Shop)'
-          : `Empty slot ${i + 1}`;
+      : emptyHints[i] || `Empty slot ${i + 1}`;
   }
   const hasEquipped = equippedSlotIndex >= 0 && Boolean(inventorySlots[equippedSlotIndex]);
   if (invThrowBtnEl) {
@@ -4102,13 +4211,13 @@ function addInventoryItem(itemId) {
   if (targetIdx >= 0) {
     inventorySlots[targetIdx].count += 1;
   } else {
-    const preferred = itemId === 'coffee' ? 0 : 1;
-    if (!inventorySlots[preferred]) {
+    const preferred = ITEM_SLOT_MAP[itemId] ?? -1;
+    if (preferred >= 0 && !inventorySlots[preferred]) {
       targetIdx = preferred;
     } else {
       targetIdx = inventorySlots.findIndex((s) => !s);
     }
-    if (targetIdx < 0) targetIdx = preferred;
+    if (targetIdx < 0) return;
     inventorySlots[targetIdx] = { ...def, count: 1 };
   }
   equippedSlotIndex = targetIdx;
@@ -4132,6 +4241,30 @@ function toggleEquipSlot(idx) {
   }
 }
 
+function spawnThrownProp(itemId, x, y, z, yaw) {
+  const proj = createHeldItemMesh(itemId);
+  const sinY = Math.sin(yaw);
+  const cosY = Math.cos(yaw);
+  proj.position.set(x, y, z);
+  scene.add(proj);
+  thrownProps.push({
+    mesh: proj,
+    vx: sinY * 7.8,
+    vy: 3.9,
+    vz: cosY * 7.8,
+    spinX: 6.5 + Math.random() * 4,
+    spinZ: 3.5 + Math.random() * 3,
+    floorY: Math.max(0.08, y - 1.27),
+    life: 25,
+    settled: false,
+  });
+  while (thrownProps.length > 12) {
+    const old = thrownProps.shift();
+    scene.remove(old.mesh);
+    disposeObject3D(old.mesh);
+  }
+}
+
 function throwEquippedItem() {
   if (paused || modalOpen || freeCamMode) return;
   if (equippedSlotIndex < 0) return;
@@ -4150,31 +4283,20 @@ function throwEquippedItem() {
   syncEquippedHandMesh();
   renderInventoryUI();
 
-  // Spawn tumbling 3D physics prop arcing forward from the player's hand
-  const proj = createHeldItemMesh(thrownId);
   const sinY = Math.sin(player.rotation.y);
   const cosY = Math.cos(player.rotation.y);
-  proj.position.set(
-    player.position.x + sinY * 0.55,
-    player.position.y + 1.35,
-    player.position.z + cosY * 0.55
-  );
-  scene.add(proj);
-  thrownProps.push({
-    mesh: proj,
-    vx: sinY * 7.8,
-    vy: 3.9,
-    vz: cosY * 7.8,
-    spinX: 6.5 + Math.random() * 4,
-    spinZ: 3.5 + Math.random() * 3,
-    floorY: player.position.y + 0.08,
-    life: 25,
-    settled: false,
+  const sx = player.position.x + sinY * 0.55;
+  const sy = player.position.y + 1.35;
+  const sz = player.position.z + cosY * 0.55;
+  spawnThrownProp(thrownId, sx, sy, sz, player.rotation.y);
+  multiplayer.sendItemThrow({
+    itemId: thrownId,
+    x: sx,
+    y: sy,
+    z: sz,
+    yaw: player.rotation.y,
   });
-  while (thrownProps.length > 12) {
-    const old = thrownProps.shift();
-    scene.remove(old.mesh);
-  }
+  audio.playThrow();
   sipTimer = 0.65;
   showCoffeeToast(`${thrownIcon} Threw ${thrownLabel}!`);
 }
@@ -4185,6 +4307,7 @@ function updateThrownProps(dt) {
     p.life -= dt;
     if (p.life <= 0) {
       scene.remove(p.mesh);
+      disposeObject3D(p.mesh);
       thrownProps.splice(i, 1);
       continue;
     }
@@ -4243,10 +4366,10 @@ shopItemsListEl?.addEventListener('click', (e) => {
   stationeryBag.push(labels[item] || item);
   updateShopUI();
   addInventoryItem(item);
+  audio.playPurchase();
   sipTimer = 1.1;
   const invHint = document.body.classList.contains('clean-hud') ? ' (tap ☰ Menu for inventory)' : '';
   showCoffeeToast(`${ITEM_DEFS[item]?.icon || '🛍️'} Bought ${labels[item] || item} (₹${price})!${invHint}`);
-  closeStationeryShop();
 });
 
 function handleCoffeeAction() {
@@ -4270,9 +4393,11 @@ function handleCoffeeAction() {
     } else {
       showCoffeeToast('☕ Enjoying another warm sip of coffee!');
     }
+    audio.playCoffee();
     sipTimer = 1.35;
     baristaWaveTimer = 1.5;
   } else if (hasCoffee) {
+    audio.playCoffee();
     sipTimer = 1.25;
     showCoffeeToast('☕ Taking a sip of coffee!');
   }
@@ -4367,11 +4492,13 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Escape') {
     e.preventDefault();
-    if (!paused) pauseGame();
+    if (paused) resumeGame();
+    else pauseGame();
     return;
   }
   if (paused) return;
 
+  audio.unlock();
   keys[e.code] = true;
   if (e.code === 'KeyF' && !e.repeat && !freeCamMode) toggleComputerLabSeat();
   if (e.code === 'KeyE' && !e.repeat && !freeCamMode) handleCoffeeAction();
@@ -4381,8 +4508,8 @@ window.addEventListener('keydown', (e) => {
     releasePointerWithoutPause();
     miniGames.openModal();
   }
-  if (e.code === 'KeyV') toggleFreeCam();
-  if (e.code === 'KeyT') cycleTimeOfDay();
+  if (e.code === 'KeyV' && !e.repeat) toggleFreeCam();
+  if (e.code === 'KeyT' && !e.repeat) cycleTimeOfDay();
   if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean-hud');
   if (e.code === 'Space' && !freeCamMode) triggerJump();
 });
@@ -4399,11 +4526,13 @@ let selectionOutline = null;
 let pointerDownPos = { x: 0, y: 0 };
 
 window.addEventListener('pointerdown', (e) => {
+  audio.unlock();
   if (e.target !== renderer.domElement) return;
   pointerDownPos = { x: e.clientX, y: e.clientY };
 });
 
 window.addEventListener('pointerup', (e) => {
+  if (!DEBUG_MODE) return;
   if (e.target !== renderer.domElement) return;
   if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 5) return;
 
@@ -4415,7 +4544,7 @@ window.addEventListener('pointerup', (e) => {
 
   if (selectionOutline) {
     scene.remove(selectionOutline);
-    selectionOutline.geometry.dispose();
+    disposeObject3D(selectionOutline);
     selectionOutline = null;
   }
 
@@ -4430,14 +4559,22 @@ window.addEventListener('pointerup', (e) => {
     scene.add(selectionOutline);
 
     const { name, id, floors, paletteKey, center } = hit.userData;
+    const snippet = `'${id}': { name: 'Building Name', floors: ${floors}, palette: '${paletteKey}' },`;
     hud.innerHTML = `
       <strong>${name}</strong><br/>
       OSM ID: <code>${id}</code><br/>
-      ${floors} floors · Palette: <code>${paletteKey}</code> · (${center.x}, ${center.z})
+      ${floors} floors · Palette: <code>${paletteKey}</code> · (${center.x}, ${center.z})<br/>
+      <button id="copyOsmSnippetBtn" class="copy-osm-btn" type="button">Copy Snippet</button>
     `;
-    console.log(
-      `'${id}': { name: 'Building Name', floors: ${floors}, palette: '${paletteKey}' },`
-    );
+    const copyBtn = document.getElementById('copyOsmSnippetBtn');
+    copyBtn?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      navigator.clipboard?.writeText(snippet).then(
+        () => showCoffeeToast('📋 Copied OSM config snippet!'),
+        () => console.log(snippet)
+      );
+    });
+    console.log(snippet);
   }
 });
 
@@ -4445,6 +4582,9 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (bloomComposer) {
+    bloomComposer.setSize(window.innerWidth, window.innerHeight);
+  }
 });
 
 // --- Main Loop ---
@@ -4541,6 +4681,10 @@ function updatePlayer(dt) {
     player.userData.rightLeg.rotation.x = -swing;
     player.userData.leftArm.rotation.x = -swing * 0.8;
     player.userData.rightArm.rotation.x = swing * 0.8;
+    const stepFloor = getInteriorFloorHeight(player.position.x, player.position.z, player.position.y);
+    if (player.position.y <= stepFloor + 0.08) {
+      audio.playStep(isSprinting && !speedLimit, Boolean(speedLimit));
+    }
   } else {
     player.userData.leftLeg.rotation.x *= 0.8;
     player.userData.rightLeg.rotation.x *= 0.8;
@@ -5015,6 +5159,11 @@ function applyAnisotropyToScene(targetAniso) {
 function applyGraphicsConfig(cfg) {
   activeGraphics = cfg;
   renderer.setPixelRatio(cfg.resolutionScale);
+  if (cfg.bloomEnabled) {
+    const composer = ensureBloomPipeline();
+    composer?.setPixelRatio(cfg.resolutionScale);
+    composer?.setSize(window.innerWidth, window.innerHeight);
+  }
   const targetAniso = Math.min(
     cfg.preset === 'high' || cfg.preset === 'ultra'
       ? 8
@@ -5053,6 +5202,26 @@ const graphicsController = createGraphicsSettingsController({
   onApply: applyGraphicsConfig,
 });
 
+const audioEnabledChk = document.getElementById('settingAudioEnabled');
+const audioVolSlider = document.getElementById('settingAudioVol');
+const audioVolVal = document.getElementById('settingAudioVolVal');
+if (audioEnabledChk) {
+  audioEnabledChk.checked = audio.isEnabled();
+  audioEnabledChk.addEventListener('change', () => {
+    audio.setEnabled(audioEnabledChk.checked);
+    if (audioEnabledChk.checked) audio.unlock();
+  });
+}
+if (audioVolSlider) {
+  audioVolSlider.value = String(audio.getVolume());
+  if (audioVolVal) audioVolVal.textContent = `${Math.round(audio.getVolume() * 100)}%`;
+  audioVolSlider.addEventListener('input', () => {
+    const v = Number(audioVolSlider.value);
+    audio.setVolume(v);
+    if (audioVolVal) audioVolVal.textContent = `${Math.round(v * 100)}%`;
+  });
+}
+
 let smoothDt = 1 / 60;
 
 function animate() {
@@ -5072,11 +5241,29 @@ function animate() {
       if (fpsAccumTime >= 2.2) {
         const avgFps = fpsFrameCount / fpsAccumTime;
         if (isMobileDevice && avgFps < 22) {
-          renderer.setPixelRatio(Math.min(activeGraphics.resolutionScale, 1.1));
+          const nextRes = Math.min(activeGraphics.resolutionScale, 1.1);
+          activeGraphics = { ...activeGraphics, resolutionScale: nextRes, bloomEnabled: false };
+          renderer.setPixelRatio(nextRes);
+          graphicsController.setExternalPatch({ resolutionScale: nextRes, bloomEnabled: false });
+          showCoffeeToast('⚡ Auto FPS Guard lowered resolution for smoother FPS');
           adaptiveTierApplied = true;
         } else if (!isMobileDevice && avgFps < 26) {
-          renderer.setPixelRatio(Math.min(activeGraphics.resolutionScale, 1.0));
+          const nextRes = Math.min(activeGraphics.resolutionScale, 1.0);
+          activeGraphics = {
+            ...activeGraphics,
+            resolutionScale: nextRes,
+            shadowMode: 'off',
+            bloomEnabled: false,
+          };
+          renderer.setPixelRatio(nextRes);
           renderer.shadowMap.enabled = false;
+          sun.castShadow = false;
+          graphicsController.setExternalPatch({
+            resolutionScale: nextRes,
+            shadowMode: 'off',
+            bloomEnabled: false,
+          });
+          showCoffeeToast('⚡ Auto FPS Guard disabled shadows & lowered scale for smoother FPS');
           adaptiveTierApplied = true;
         }
         fpsAccumTime = 0;
@@ -5134,6 +5321,13 @@ function animate() {
   updateLightPool(false);
   controls.update();
   resolveCameraCollisions();
+  if (activeGraphics.bloomEnabled) {
+    const composer = ensureBloomPipeline();
+    if (composer) {
+      composer.render();
+      return;
+    }
+  }
   renderer.render(scene, camera);
 }
 

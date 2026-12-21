@@ -49,8 +49,9 @@ function getWebSocketCandidates() {
   return [primary];
 }
 
-function disposeAvatarResources(avatar, nametag) {
-  avatar.traverse((obj) => {
+function disposeMeshTree(root) {
+  if (!root) return;
+  root.traverse((obj) => {
     if (obj.geometry) obj.geometry.dispose();
     if (obj.material) {
       if (Array.isArray(obj.material)) {
@@ -60,6 +61,10 @@ function disposeAvatarResources(avatar, nametag) {
       }
     }
   });
+}
+
+function disposeAvatarResources(avatar, nametag) {
+  disposeMeshTree(avatar);
   if (nametag?.material) {
     if (nametag.material.map) nametag.material.map.dispose();
     nametag.material.dispose();
@@ -71,6 +76,8 @@ export function createMultiplayerManager({
   createAvatar,
   applyAvatarSeed,
   createCoffeeCup,
+  createHeldItem,
+  onRemoteThrow,
   setAvatarSeatedPose,
   getLocalState,
   onLocalProfileChange,
@@ -233,6 +240,17 @@ export function createMultiplayerManager({
       li.append(dot, label);
       playerListEl.appendChild(li);
     }
+
+    if (connectionState !== 'connected' && remotePlayers.size === 0) {
+      const hint = document.createElement('li');
+      hint.className = 'mp-empty-hint';
+      hint.style.cssText = 'color:#94a3b8;font-style:italic;font-size:10.5px;margin-top:2px;';
+      hint.textContent =
+        connectionState === 'connecting'
+          ? 'Connecting to campus server...'
+          : 'Solo mode — messages stay local';
+      playerListEl.appendChild(hint);
+    }
   }
 
   function appendChatLine({ name, shirtColor, text, isSystem = false }) {
@@ -307,16 +325,12 @@ export function createMultiplayerManager({
         appliedSeated: Boolean(data.isSeated),
         seatIndex: Number.isInteger(data.seatIndex) ? data.seatIndex : -1,
         hasCoffee: Boolean(data.hasCoffee),
-        coffeeCup: null,
+        heldItem: typeof data.heldItem === 'string' && data.heldItem ? data.heldItem : (data.hasCoffee ? 'coffee' : ''),
+        appliedHeldItem: '',
+        heldMesh: null,
         walkCycle: 0,
       };
-      if (rp.hasCoffee && createCoffeeCup) {
-        const cup = createCoffeeCup();
-        cup.position.set(0, -0.66, 0.14);
-        cup.rotation.x = Math.PI / 6;
-        avatar.userData.rightArm.add(cup);
-        rp.coffeeCup = cup;
-      }
+      syncRemoteHeldMesh(rp);
       setAvatarSeatedPose(avatar, rp.isSeated);
       remotePlayers.set(data.id, rp);
       updateStatusUI();
@@ -347,6 +361,30 @@ export function createMultiplayerManager({
       rp.avatar.add(rp.nametag);
     }
     updateStatusUI();
+  }
+
+  function syncRemoteHeldMesh(rp) {
+    const desired = rp.heldItem || (rp.hasCoffee ? 'coffee' : '');
+    if (desired === rp.appliedHeldItem) return;
+    if (rp.heldMesh) {
+      rp.avatar.userData.rightArm.remove(rp.heldMesh);
+      disposeMeshTree(rp.heldMesh);
+      rp.heldMesh = null;
+    }
+    rp.appliedHeldItem = desired;
+    if (!desired) return;
+    const factory = createHeldItem || (desired === 'coffee' ? createCoffeeCup : null);
+    if (!factory) return;
+    const mesh = factory(desired);
+    if (!mesh) return;
+    if (desired === 'coffee') {
+      mesh.position.set(0, -0.66, 0.14);
+      mesh.rotation.x = Math.PI / 6;
+    } else {
+      mesh.position.set(0, -0.62, 0.13);
+    }
+    rp.avatar.userData.rightArm.add(mesh);
+    rp.heldMesh = mesh;
   }
 
   function removeRemotePlayer(id) {
@@ -500,6 +538,12 @@ export function createMultiplayerManager({
         rp.isSeated = Boolean(msg.isSeated);
         rp.seatIndex = Number.isInteger(msg.seatIndex) ? msg.seatIndex : -1;
         rp.hasCoffee = Boolean(msg.hasCoffee);
+        rp.heldItem = typeof msg.heldItem === 'string' && msg.heldItem ? msg.heldItem : (msg.hasCoffee ? 'coffee' : '');
+        return;
+      }
+
+      if (msg.type === 'item_throw') {
+        if (msg.id !== selfId && onRemoteThrow) onRemoteThrow(msg);
         return;
       }
 
@@ -650,7 +694,8 @@ export function createMultiplayerManager({
     if (!hasEnteredCampus || connectionState !== 'connected') return;
     const now = performance.now();
     const state = getLocalState();
-    const key = `${state.x.toFixed(2)},${state.y.toFixed(2)},${state.z.toFixed(2)},${state.yaw.toFixed(2)},${state.isMoving ? 1 : 0},${state.isSprinting ? 1 : 0},${state.isSeated ? 1 : 0},${state.seatIndex},${state.hasCoffee ? 1 : 0}`;
+    const heldItem = state.heldItem || (state.hasCoffee ? 'coffee' : '');
+    const key = `${state.x.toFixed(2)},${state.y.toFixed(2)},${state.z.toFixed(2)},${state.yaw.toFixed(2)},${state.isMoving ? 1 : 0},${state.isSprinting ? 1 : 0},${state.isSeated ? 1 : 0},${state.seatIndex},${state.hasCoffee ? 1 : 0},${heldItem}`;
 
     if (!force) {
       if (now - lastStateSentAt < STATE_SEND_INTERVAL_MS) return;
@@ -662,6 +707,7 @@ export function createMultiplayerManager({
     sendPacket({
       type: 'state',
       ...state,
+      heldItem,
     });
   }
 
@@ -686,16 +732,7 @@ export function createMultiplayerManager({
         rp.nametag.position.y = rp.isSeated ? 2.18 : 2.48;
       }
 
-      if (rp.hasCoffee && !rp.coffeeCup && createCoffeeCup) {
-        const cup = createCoffeeCup();
-        cup.position.set(0, -0.66, 0.14);
-        cup.rotation.x = Math.PI / 6;
-        rp.avatar.userData.rightArm.add(cup);
-        rp.coffeeCup = cup;
-      } else if (!rp.hasCoffee && rp.coffeeCup) {
-        rp.avatar.userData.rightArm.remove(rp.coffeeCup);
-        rp.coffeeCup = null;
-      }
+      syncRemoteHeldMesh(rp);
 
       if (!rp.isSeated && rp.isMoving) {
         rp.walkCycle += dt * (rp.isSprinting ? 14 : 9);
@@ -725,6 +762,10 @@ export function createMultiplayerManager({
 
   // Initialize modal on startup
   onLocalProfileChange(localProfile);
+  appendChatLine({
+    text: 'Playing solo until connected — press Enter to chat locally or wait for friends online.',
+    isSystem: true,
+  });
   openModal(false);
 
   return {
@@ -733,6 +774,11 @@ export function createMultiplayerManager({
     sendTimeChange: (timeIndex) => {
       if (hasEnteredCampus && connectionState === 'connected') {
         sendPacket({ type: 'time', timeIndex });
+      }
+    },
+    sendItemThrow: (payload) => {
+      if (hasEnteredCampus && connectionState === 'connected') {
+        sendPacket({ type: 'item_throw', ...payload });
       }
     },
     openProfileEditor: () => openModal(true),

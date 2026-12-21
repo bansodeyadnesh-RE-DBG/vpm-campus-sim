@@ -41,8 +41,26 @@
         font-size: 12px;
         line-height: 1.45;
         max-width: 310px;
-        pointer-events: none;
+        pointer-events: auto;
         border: 1px solid rgba(148, 163, 184, 0.22);
+      }
+      body:not(.debug-mode) #hud {
+        display: none !important;
+      }
+      .copy-osm-btn {
+        margin-top: 6px;
+        padding: 4px 9px;
+        border-radius: 6px;
+        border: 1px solid rgba(251, 146, 60, 0.55);
+        background: rgba(154, 52, 18, 0.72);
+        color: #ffedd5;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .copy-osm-btn:hover {
+        background: rgba(194, 65, 12, 0.88);
       }
       #badge {
         position: fixed;
@@ -330,6 +348,54 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      #assetLoaderModal.is-error .asset-loader-card {
+        border-color: rgba(248, 113, 113, 0.6);
+        box-shadow: 0 24px 60px rgba(69, 10, 10, 0.55);
+      }
+      #assetLoaderModal.is-error #assetLoaderTitle {
+        color: #fca5a5;
+      }
+      #assetLoaderModal.is-error #assetLoaderPct {
+        color: #fbbf24;
+      }
+      #assetLoaderModal.is-error #assetLoaderBar {
+        background: linear-gradient(90deg, #dc2626 0%, #f59e0b 100%);
+      }
+      #assetLoaderError {
+        display: none;
+        margin: 0;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: rgba(127, 29, 29, 0.35);
+        border: 1px solid rgba(248, 113, 113, 0.4);
+        color: #fecaca;
+        font-size: 12px;
+        line-height: 1.45;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 180px;
+        overflow-y: auto;
+      }
+      #assetLoaderErrorActions {
+        display: none;
+        gap: 8px;
+        justify-content: flex-end;
+      }
+      .asset-error-btn {
+        background: #334155;
+        color: #f8fafc;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 7px;
+        padding: 7px 14px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .asset-error-btn.primary {
+        background: #2563eb;
+        border-color: #93c5fd;
       }
       #assetLoaderSkipBtn {
         background: transparent;
@@ -857,18 +923,25 @@
         }
         #inventoryBar {
           bottom: max(12px, env(safe-area-inset-bottom));
-          gap: 5px;
-          padding: 5px 6px;
+          gap: 4px;
+          padding: 4px 5px;
         }
         .inv-slot {
-          width: 42px;
-          height: 42px;
-          font-size: 19px;
+          width: 36px;
+          height: 36px;
+          font-size: 17px;
+          border-radius: 8px;
         }
         #invThrowBtn {
-          height: 42px;
-          padding: 0 9px;
-          font-size: 11px;
+          height: 36px;
+          padding: 0 8px;
+          font-size: 10.5px;
+          border-radius: 8px;
+        }
+        @media (max-width: 560px) {
+          #inventoryBar {
+            bottom: calc(max(12px, env(safe-area-inset-bottom)) + 148px);
+          }
         }
         #seatHint {
           bottom: calc(max(16px, env(safe-area-inset-bottom)) + 150px);
@@ -1023,6 +1096,27 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
+      }
+      .shop-balance-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+      .shop-refill-btn {
+        background: rgba(21, 128, 61, 0.28);
+        border: 1px solid rgba(134, 239, 172, 0.45);
+        color: #dcfce7;
+        border-radius: 999px;
+        padding: 2px 8px;
+        font: inherit;
+        font-size: 10.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .shop-refill-btn:hover {
+        background: rgba(22, 163, 74, 0.55);
       }
       .shop-balance {
         background: rgba(21, 128, 61, 0.35);
@@ -1292,17 +1386,27 @@
       </button>
       <button class="inv-slot empty" type="button" data-inv-slot="1" aria-label="Slot 2">
         <span class="inv-slot-tag">2</span>
-        <span class="inv-icon">📓</span>
+        <span class="inv-icon">🖨️</span>
         <span class="inv-count"></span>
       </button>
       <button class="inv-slot empty" type="button" data-inv-slot="2" aria-label="Slot 3">
         <span class="inv-slot-tag">3</span>
-        <span class="inv-icon"></span>
+        <span class="inv-icon">📓</span>
         <span class="inv-count"></span>
       </button>
       <button class="inv-slot empty" type="button" data-inv-slot="3" aria-label="Slot 4">
         <span class="inv-slot-tag">4</span>
-        <span class="inv-icon"></span>
+        <span class="inv-icon">📐</span>
+        <span class="inv-count"></span>
+      </button>
+      <button class="inv-slot empty" type="button" data-inv-slot="4" aria-label="Slot 5">
+        <span class="inv-slot-tag">5</span>
+        <span class="inv-icon">🍫</span>
+        <span class="inv-count"></span>
+      </button>
+      <button class="inv-slot empty" type="button" data-inv-slot="5" aria-label="Slot 6">
+        <span class="inv-slot-tag">6</span>
+        <span class="inv-icon">🍫</span>
         <span class="inv-count"></span>
       </button>
       <button id="invThrowBtn" type="button" aria-label="Throw equipped item" disabled>
@@ -1383,7 +1487,7 @@
           </div>
           <div class="gfx-grid">
             <label class="gfx-row">
-              <div class="gfx-row-top"><span>Resolution Scale</span><span id="gfxResolutionVal" class="gfx-val">1.00x</span></div>
+              <div class="gfx-row-top"><span>Resolution Scale</span><span id="gfxResolutionVal" class="gfx-val">1.35x</span></div>
               <input id="gfxResolutionInput" type="range" min="0.6" max="2.0" step="0.05" value="1.35" />
             </label>
             <label class="gfx-row">
@@ -1437,8 +1541,20 @@
             <span>Auto FPS Guard (auto-scales down if laggy)</span>
           </label>
           <label class="gfx-check-row">
+            <input id="gfxBloomEnabled" type="checkbox" />
+            <span>Bloom Glow (PC High/Ultra — heavier on GPU)</span>
+          </label>
+          <label class="gfx-check-row">
             <input id="settingFloatingChat" type="checkbox" checked />
             <span>Floating Chat Feed (show messages on left edge)</span>
+          </label>
+          <label class="gfx-check-row">
+            <input id="settingAudioEnabled" type="checkbox" checked />
+            <span>Sound Effects (procedural Web Audio)</span>
+          </label>
+          <label class="gfx-row" style="margin-top:6px;">
+            <div class="gfx-row-top"><span>SFX Volume</span><span id="settingAudioVolVal" class="gfx-val">45%</span></div>
+            <input id="settingAudioVol" type="range" min="0" max="1" step="0.05" value="0.45" />
           </label>
           <div class="cache-panel" aria-label="Local assets and cache">
             <div class="cache-info">
@@ -1496,7 +1612,10 @@
             <h2 id="shopTitle" style="font-size:18px; color:#fde68a;">VPM Stationery & Xerox</h2>
             <p style="font-size:12px; color:#cbd5e1;">Shopkeeper Riya: "Need prints, pens or a chocolate?"</p>
           </div>
-          <span id="shopBalanceBadge" class="shop-balance">₹200</span>
+          <div class="shop-balance-wrap">
+            <span id="shopBalanceBadge" class="shop-balance">₹200</span>
+            <button id="shopRefillBtn" class="shop-refill-btn" type="button">+₹100 Allowance</button>
+          </div>
         </div>
         <div id="shopItemsList" class="shop-items">
           <button class="shop-item-btn" type="button" data-item="print" data-price="10">
@@ -1566,23 +1685,33 @@
           <span id="assetLoaderStatus" aria-live="polite">Checking local campus cache...</span>
           <button id="assetLoaderSkipBtn" type="button">Skip</button>
         </div>
+        <div id="assetLoaderError" role="alert"></div>
+        <div id="assetLoaderErrorActions">
+          <button id="assetLoaderRetryBtn" class="asset-error-btn primary" type="button">Retry</button>
+          <button id="assetLoaderReloadBtn" class="asset-error-btn" type="button">Reload Page</button>
+        </div>
       </div>
     </div>
     <script>
+      const __isLocalDev = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
       window.addEventListener('error', (ev) => {
         const el = document.getElementById('mpBootWarning');
         if (el && !window.__VPM_CAMPUS_READY && !window.__VPM_CAMPUS_BOOTSTRAP_ACTIVE) {
           el.style.display = 'block';
-          el.textContent = 'Startup error: ' + (ev.message || 'Check terminal / console') + '. Run "npm run dev" and open http://localhost:5173.';
+          el.textContent = __isLocalDev
+            ? 'Startup error: ' + (ev.message || 'Check terminal / console') + '. Run "npm run dev" and open http://localhost:5173.'
+            : 'Startup error: ' + (ev.message || 'Please reload the page to retry.');
         }
       });
       setTimeout(() => {
         const el = document.getElementById('mpBootWarning');
         if (el && !window.__VPM_CAMPUS_READY && !window.__VPM_CAMPUS_BOOTSTRAP_ACTIVE) {
           el.style.display = 'block';
-          el.textContent = 'App script did not load. If you opened index.html via Live Server, run "npm run dev" instead and open http://localhost:5173 (or "npm run build && npm start" for http://localhost:3000).';
+          el.textContent = __isLocalDev
+            ? 'App script did not load. If you opened index.html via Live Server, run "npm run dev" instead and open http://localhost:5173 (or "npm run build && npm start" for http://localhost:3000).'
+            : 'The campus is taking longer than usual to load. Please check your connection and reload the page.';
         }
-      }, 3500);
+      }, 6000);
     </script>
     <script type="module" src="/src/bootstrap.js"></script>
   </body>

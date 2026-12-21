@@ -15,6 +15,7 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
       viewDistance: 1.0,
       cloudDetail: 2,
       autoFpsGuard: true,
+      bloomEnabled: false,
     };
   }
   return {
@@ -29,6 +30,7 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
     viewDistance: 1.0,
     cloudDetail: 2,
     autoFpsGuard: true,
+    bloomEnabled: false,
   };
 }
 
@@ -48,6 +50,7 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
       viewDistance: 0.6,
       cloudDetail: 1,
       autoFpsGuard: true,
+      bloomEnabled: false,
     };
   }
   if (presetName === 'balanced') {
@@ -63,6 +66,7 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
       viewDistance: 0.9,
       cloudDetail: 2,
       autoFpsGuard: true,
+      bloomEnabled: false,
     };
   }
   if (presetName === 'high') {
@@ -81,6 +85,7 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
       viewDistance: 1.15,
       cloudDetail: 3,
       autoFpsGuard: false,
+      bloomEnabled: false,
     };
   }
   if (presetName === 'ultra') {
@@ -96,6 +101,7 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
       viewDistance: 1.3,
       cloudDetail: 4,
       autoFpsGuard: false,
+      bloomEnabled: !isMobile,
     };
   }
   return getDefaultGraphicsConfig(isMobile, deviceDpr);
@@ -133,6 +139,7 @@ export function loadSavedGraphicsConfig(isMobile, deviceDpr = 1) {
       viewDistance: clamp(parsed.viewDistance, 0.4, 1.3, defaults.viewDistance),
       cloudDetail: Math.round(clamp(parsed.cloudDetail, 1, 4, defaults.cloudDetail)),
       autoFpsGuard: parsed.autoFpsGuard === undefined ? defaults.autoFpsGuard : Boolean(parsed.autoFpsGuard),
+      bloomEnabled: parsed.bloomEnabled === undefined ? defaults.bloomEnabled : Boolean(parsed.bloomEnabled),
     };
   } catch {
     return defaults;
@@ -170,6 +177,7 @@ export function createGraphicsSettingsController({ isMobile, deviceDpr, onApply 
   const cloudInput = document.getElementById('gfxCloudInput');
   const cloudVal = document.getElementById('gfxCloudVal');
   const autoFpsChk = document.getElementById('gfxAutoFps');
+  const bloomChk = document.getElementById('gfxBloomEnabled');
   const resetBtn = document.getElementById('gfxResetBtn');
 
   function syncDomFromConfig() {
@@ -195,6 +203,7 @@ export function createGraphicsSettingsController({ isMobile, deviceDpr, onApply 
       cloudVal.textContent = labels[Math.max(0, Math.min(3, config.cloudDetail - 1))];
     }
     if (autoFpsChk) autoFpsChk.checked = Boolean(config.autoFpsGuard);
+    if (bloomChk) bloomChk.checked = Boolean(config.bloomEnabled);
     presetBtns.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.gfxPreset === config.preset);
     });
@@ -254,6 +263,10 @@ export function createGraphicsSettingsController({ isMobile, deviceDpr, onApply 
     config.autoFpsGuard = Boolean(autoFpsChk.checked);
     commit(true);
   });
+  bloomChk?.addEventListener('change', () => {
+    config.bloomEnabled = Boolean(bloomChk.checked);
+    commit(true);
+  });
 
   resetBtn?.addEventListener('click', () => {
     config = getDefaultGraphicsConfig(isMobile, deviceDpr);
@@ -268,6 +281,10 @@ export function createGraphicsSettingsController({ isMobile, deviceDpr, onApply 
     resetToDefault: () => {
       config = getDefaultGraphicsConfig(isMobile, deviceDpr);
       commit(false);
+    },
+    setExternalPatch: (patch = {}) => {
+      config = { ...config, ...patch };
+      syncDomFromConfig();
     },
   };
 }

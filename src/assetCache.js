@@ -57,10 +57,10 @@ export async function registerServiceWorker(cacheName) {
   }
 }
 
-async function fetchManifestFresh() {
+async function fetchManifestFresh(signal) {
   if (!import.meta.env?.PROD) return null;
   try {
-    const res = await fetch('/asset-manifest.json', { cache: 'no-store' });
+    const res = await fetch('/asset-manifest.json', { cache: 'no-store', signal });
     if (!res.ok) return null;
     const data = await res.json();
     if (!data || !Array.isArray(data.assets) || !data.version) return null;
@@ -70,15 +70,18 @@ async function fetchManifestFresh() {
   }
 }
 
-async function downloadAssetIntoCache(cache, asset, onChunk) {
-  const res = await fetch(asset.url, { cache: 'default' });
-  if (!res.ok) return asset.bytes || 0;
+async function downloadAssetIntoCache(cache, asset, onChunk, signal) {
+  const res = await fetch(asset.url, { cache: 'default', signal });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} downloading ${asset.url}`);
+  }
 
   if (!res.body || typeof res.body.getReader !== 'function') {
     const blob = await res.blob();
     if (cache) await cache.put(asset.url, new Response(blob, { headers: res.headers }));
-    onChunk(blob.size || asset.bytes || 0);
-    return blob.size || asset.bytes || 0;
+    const sz = blob.size || asset.bytes || 0;
+    onChunk(sz);
+    return sz;
   }
 
   const reader = res.body.getReader();
@@ -107,11 +110,11 @@ async function downloadAssetIntoCache(cache, asset, onChunk) {
 }
 
 /**
- * Checks whether the current build assets are already stored locally.
- * On first visit (or after a new deployment), downloads & caches all app bundles + data once.
- * On return visits, hydrates locally baked PNG textures from IndexedDB and launches immediately.
+ * Checks whether ALL build assets are stored locally.
+ * Downloads missing assets in parallel with byte-true progress and AbortController support.
+ * Refuses to mark a version cached if any fetch fails (preventing broken-cache poisoning).
  */
-export async function bootstrapLocalAssets({ onStatus } = {}) {
+export async function bootstrapLocalAssets({ onStatus, signal } = {}) {
   const emit = (state) => {
     if (typeof onStatus === 'function') onStatus(state);
   };
@@ -123,8 +126,12 @@ export async function bootstrapLocalAssets({ onStatus } = {}) {
     return { mode: 'dev', version: 'dev', fromCache: true };
   }
 
-  emit({ phase: 'checking', progress: 0.06, label: 'Checking local campus cache...' });
-  const manifest = await fetchManifestFresh();
+  emit({ phase: 'checking', progress: 0.02, label: 'Checking local campus cache...' });
+  const manifest = await fetchManifestFresh(signal);
+  if (signal?.aborted) {
+    return { mode: 'skipped', version: null, fromCache: false };
+  }
+
   if (!manifest) {
     const fallbackVersion = safeStorageGet(STORAGE_VERSION_KEY) || 'offline';
     await hydrateTexturePack(fallbackVersion);
@@ -136,16 +143,17 @@ export async function bootstrapLocalAssets({ onStatus } = {}) {
   const storedVersion = safeStorageGet(STORAGE_VERSION_KEY);
   let alreadyCached = false;
 
+  // Strictly verify every manifest URL exists in Cache Storage
   if (isCacheStorageSupported() && storedVersion === manifest.version) {
     const cache = await caches.open(cacheName);
-    const keys = await cache.keys();
-    alreadyCached = keys.length >= Math.max(1, manifest.assets.length - 1);
+    const matches = await Promise.all(manifest.assets.map((a) => cache.match(a.url)));
+    alreadyCached = matches.length === manifest.assets.length && matches.every(Boolean);
   }
 
   if (alreadyCached) {
     emit({
       phase: 'hydrating',
-      progress: 0.65,
+      progress: 0.9,
       label: 'Loaded from device storage · Restoring textures...',
       fromCache: true,
     });
@@ -163,69 +171,103 @@ export async function bootstrapLocalAssets({ onStatus } = {}) {
     return { mode: 'cached', version: manifest.version, fromCache: true };
   }
 
-  // First-time visit or new app version: stream & store assets locally once
   const cache = isCacheStorageSupported() ? await caches.open(cacheName) : null;
-  const totalBytes = Math.max(1, manifest.totalBytes || 1);
-  let downloadedBytes = 0;
-
-  // Preserve untouched immutable assets from older caches so updates only download changed chunks!
   const previousCaches = isCacheStorageSupported()
     ? (await caches.keys()).filter((n) => n.startsWith(CACHE_PREFIX) && n !== cacheName)
     : [];
 
-  emit({
-    phase: 'downloading',
-    progress: 0.08,
-    downloadedBytes: 0,
-    totalBytes,
-    label: `Downloading campus assets (${formatBytes(totalBytes)})...`,
-    fromCache: false,
-  });
+  // Reuse already-cached immutable chunks & avoid re-fetching entries already present in active cache
+  const assetsToFetch = [];
+  let downloadedBytes = 0;
+  const totalBytes = Math.max(
+    1,
+    manifest.assets.reduce((acc, a) => acc + (a.bytes || 0), 0)
+  );
 
   for (const asset of manifest.assets) {
     let reused = false;
-    if (cache && asset.url.startsWith('/assets/')) {
-      for (const oldName of previousCaches) {
-        const oldCache = await caches.open(oldName);
-        const oldMatch = await oldCache.match(asset.url);
-        if (oldMatch) {
-          await cache.put(asset.url, oldMatch);
-          downloadedBytes += asset.bytes || 0;
-          reused = true;
-          break;
+    if (cache) {
+      const alreadyHere = await cache.match(asset.url);
+      if (alreadyHere) {
+        downloadedBytes += asset.bytes || 0;
+        reused = true;
+      } else if (asset.url.startsWith('/assets/')) {
+        for (const oldName of previousCaches) {
+          const oldCache = await caches.open(oldName);
+          const oldMatch = await oldCache.match(asset.url);
+          if (oldMatch) {
+            await cache.put(asset.url, oldMatch);
+            downloadedBytes += asset.bytes || 0;
+            reused = true;
+            break;
+          }
         }
       }
     }
+    if (!reused) assetsToFetch.push(asset);
+  }
 
-    if (!reused) {
-      await downloadAssetIntoCache(cache, asset, (chunkBytes) => {
-        downloadedBytes = Math.min(totalBytes, downloadedBytes + chunkBytes);
-        const pct = 0.08 + 0.72 * Math.min(1, downloadedBytes / totalBytes);
-        emit({
-          phase: 'downloading',
-          progress: pct,
-          downloadedBytes,
-          totalBytes,
-          label: `Downloading assets · ${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`,
-          fromCache: false,
-        });
-      });
-    } else {
-      const pct = 0.08 + 0.72 * Math.min(1, downloadedBytes / totalBytes);
-      emit({
-        phase: 'downloading',
-        progress: pct,
-        downloadedBytes,
-        totalBytes,
-        label: `Reusing cached engine · ${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`,
-        fromCache: false,
-      });
+  const emitDownloadProgress = (verb = 'Downloading assets') => {
+    const pct = Math.min(1, downloadedBytes / totalBytes);
+    emit({
+      phase: 'downloading',
+      progress: pct,
+      downloadedBytes,
+      totalBytes,
+      label: `${verb} · ${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`,
+      fromCache: false,
+    });
+  };
+
+  emitDownloadProgress('Downloading campus assets');
+
+  // Parallel download pool (concurrency 4) — fast startup without overwhelming free server
+  let cursor = 0;
+  const concurrency = Math.min(4, Math.max(1, assetsToFetch.length));
+  const failures = [];
+
+  async function worker() {
+    while (cursor < assetsToFetch.length) {
+      if (signal?.aborted) return;
+      const asset = assetsToFetch[cursor++];
+      try {
+        await downloadAssetIntoCache(
+          cache,
+          asset,
+          (chunkBytes) => {
+            downloadedBytes = Math.min(totalBytes, downloadedBytes + chunkBytes);
+            emitDownloadProgress('Downloading assets');
+          },
+          signal
+        );
+      } catch (err) {
+        if (err?.name === 'AbortError' || signal?.aborted) return;
+        failures.push(err?.message || asset.url);
+      }
     }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  if (signal?.aborted) {
+    return { mode: 'skipped', version: null, fromCache: false };
+  }
+
+  if (failures.length > 0) {
+    // Do NOT poison localStorage version when one or more assets failed (e.g., Render 502 cold start)
+    emit({
+      phase: 'warning',
+      progress: Math.min(0.99, downloadedBytes / totalBytes),
+      label: `Offline cache incomplete (${failures.length} failed). Launching live...`,
+      fromCache: false,
+    });
+    await hydrateTexturePack(manifest.version);
+    return { mode: 'partial', version: null, fromCache: false, failures };
   }
 
   emit({
     phase: 'hydrating',
-    progress: 0.88,
+    progress: 1,
     downloadedBytes: totalBytes,
     totalBytes,
     label: 'Preparing local texture pack & offline engine...',
