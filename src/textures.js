@@ -260,30 +260,22 @@ export function createRoofTexture(baseColor = '#94a3b8') {
 }
 
 export function createGroundTexture() {
-  return createFromCacheOrDraw('ground_v3', 512, 512, 280, 280, true, (ctx) => {
-    // Clean smooth large-format courtyard stone-concrete slabs (zero blurry blotches!)
-    const slabs = [
-      [0, 0, '#bcc2c6'],
-      [256, 0, '#c0c6ca'],
-      [0, 256, '#c1c6c9'],
-      [256, 256, '#b9c0c4'],
-    ];
-    for (const [sx, sy, col] of slabs) {
-      ctx.fillStyle = col;
-      ctx.fillRect(sx, sy, 256, 256);
-    }
+  return createFromCacheOrDraw('ground_v4', 512, 512, 280, 280, true, (ctx) => {
+    // Clean uniform architectural stone-concrete slabs (zero aerial checkerboard!)
+    ctx.fillStyle = '#c4c7c4';
+    ctx.fillRect(0, 0, 512, 512);
 
     // Subtle brushed architectural stone grain (ultra-fine, never blotchy!)
     for (let i = 0; i < 6500; i++) {
       const x = (i * 197 + (i >> 4) * 31) % 512;
       const y = (i * 313 + (i >> 3) * 19) % 512;
       ctx.fillStyle =
-        i % 2 === 0 ? 'rgba(255, 255, 255, 0.045)' : 'rgba(65, 76, 88, 0.04)';
+        i % 2 === 0 ? 'rgba(255, 255, 255, 0.042)' : 'rgba(68, 76, 84, 0.036)';
       ctx.fillRect(x, y, i % 6 === 0 ? 2 : 1, 1);
     }
 
     // Crisp ultra-subtle expansion joints (2x2 clean architectural pavers)
-    ctx.strokeStyle = 'rgba(84, 94, 106, 0.22)';
+    ctx.strokeStyle = 'rgba(84, 94, 104, 0.16)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(0, 1); ctx.lineTo(512, 1);
@@ -293,7 +285,7 @@ export function createGroundTexture() {
     ctx.stroke();
 
     // Subtle bright chamfer highlight alongside each joint for soft depth
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, 3); ctx.lineTo(512, 3);

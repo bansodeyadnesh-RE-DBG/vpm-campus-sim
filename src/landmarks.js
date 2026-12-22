@@ -237,7 +237,7 @@ export function createAutoRickshaw() {
   return g;
 }
 
-function createScooter(colorHex = 0x94a3b8) {
+export function createScooter(colorHex = 0x94a3b8) {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4, metalness: 0.2 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });

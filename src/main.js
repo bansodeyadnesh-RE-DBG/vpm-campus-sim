@@ -37,6 +37,7 @@ import {
   createGate1,
   createGate2,
   createPolytechnicFrontage,
+  createScooter,
 } from './landmarks.js';
 import { createCanteenAndCafe, createCoffeeCupMesh } from './bistroLandmarks.js';
 import { createStationeryShop } from './stationeryShop.js';
@@ -53,6 +54,7 @@ import { createPhotoMode } from './photoMode.js';
 import { createCourtyardPlaza, createCreekHorizonPolish } from './environmentPolish.js';
 import { createDeepRiverMaterial, buildShorelineEmbankment } from './riverWater.js';
 import { createGate1RightGarden } from './gardenPolish.js';
+import { createPolyCourtyardReplica } from './polyCourtyardReplica.js';
 import {
   getLocalCacheSummary,
   clearAllLocalAssets,
@@ -3362,6 +3364,8 @@ async function loadCampus() {
       for (const poly of getPolygons(geom)) {
         const fp = makeFootprintRecord(poly, { name: props.name || '' });
         greenFootprints.push(fp);
+        // Replace flat green basketball court rectangle with our high-detail replica
+        if (feature.id === 'way/969607266') continue;
         const geo = new THREE.ShapeGeometry(buildShape(poly));
         geo.rotateX(-Math.PI / 2);
         const isSportsTurf = /^turf$/i.test((props.name || '').trim());
@@ -3847,6 +3851,15 @@ async function loadCampus() {
     computerLabSeats.push(...courtyard.seats);
     sanctuaryPoolMeshes.push(...courtyard.poolMeshes);
   }
+  polyCourtyardSystem = createPolyCourtyardReplica({
+    createScooter,
+    lampPoolMat,
+    brimsHeight: (BUILDING_OVERRIDES['way/352965428']?.floors || 4) * FLOOR_HEIGHT,
+  });
+  scene.add(polyCourtyardSystem.group);
+  registerGroupBoxColliders(polyCourtyardSystem.group, polyCourtyardSystem.colliders);
+  registerGroupBoxColliders(polyCourtyardSystem.courtRoot, polyCourtyardSystem.courtColliders);
+  sanctuaryPoolMeshes.push(...polyCourtyardSystem.poolMeshes);
   applyTimeOfDay(timeIndex, true);
   buildDynamicPointLightPool();
   graphicsController.applyCurrent();
@@ -3949,6 +3962,7 @@ const coffeeToastEl = document.getElementById('coffeeToast');
 let bistroSystem = null;
 let gate2System = null;
 let gate1GardenSystem = null;
+let polyCourtyardSystem = null;
 let stationerySystem = null;
 let hasCoffee = false;
 let currentHeldItemId = '';
@@ -4263,6 +4277,10 @@ function syncSceneFromTimeState() {
   if (gate1GardenSystem?.updateLighting) {
     const nf = Math.min(1.35, Math.max(0.15, (currentTimeState.windowGlow / 0.52) * gScale));
     gate1GardenSystem.updateLighting(nf);
+  }
+  if (polyCourtyardSystem?.updateLighting) {
+    const nf = Math.min(1.35, Math.max(0.0, (currentTimeState.windowGlow / 0.58) * gScale));
+    polyCourtyardSystem.updateLighting(nf);
   }
   stationerySystem?.updateLighting(
     Math.min(1.25, (currentTimeState.windowGlow / 0.58) * gScale),
@@ -6411,6 +6429,23 @@ function animate() {
     }
   }
   renderer.render(scene, camera);
+}
+
+if (DEBUG_MODE) {
+  window.__vpmSetCam = (px, py, pz, tx, ty, tz) => {
+    freeCamMode = true;
+    controls.enablePan = true;
+    camera.position.set(px, py, pz);
+    controls.target.set(tx, ty, tz);
+    controls.update();
+    renderer.render(scene, camera);
+  };
+  window.__vpmTeleport = (x, z) => {
+    freeCamMode = false;
+    player.position.set(x, 0, z);
+    snapFollowCamera();
+  };
+  window.__vpmSetTime = (idx) => applyTimeOfDay(idx, true);
 }
 
 window.__VPM_CAMPUS_READY = true;
