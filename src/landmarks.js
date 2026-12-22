@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { batchGroupMeshes } from './meshBatcher.js';
+import { createLeafCanopyTexture, createOrganicLeafPuffGeo } from './polyCourtyardReplica.js';
 
 function makeCanvas(w, h) {
   const canvas = document.createElement('canvas');
@@ -141,6 +142,106 @@ function createSlantedCylinder(radius, height, slopeX, slopeZ, mat, capMat = nul
   return group;
 }
 
+function createDrainGrateTexture(rx = 10, ry = 1) {
+  const { canvas, ctx } = makeCanvas(256, 64);
+  ctx.fillStyle = '#363b42';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = '#191d22';
+  for (let x = 4; x < 256; x += 12) {
+    ctx.fillRect(x, 6, 7, 52);
+  }
+  ctx.strokeStyle = '#6b7280';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(0, 2, 256, 60);
+  return makeTex(canvas, rx, ry);
+}
+
+function createNavrangBannerTexture(vertical = false) {
+  const { canvas, ctx } = makeCanvas(vertical ? 256 : 512, vertical ? 512 : 256);
+  const w = canvas.width;
+  const h = canvas.height;
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, '#f0f9ff');
+  grad.addColorStop(0.5, '#fdf2f8');
+  grad.addColorStop(1, '#fff7ed');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#db2777';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+
+  const cols = ['#e11d48', '#2563eb', '#f59e0b', '#7c3aed', '#0d9488'];
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.globalAlpha = 0.22;
+    ctx.beginPath();
+    ctx.arc(i * (w / 5), h * (i % 2 === 0 ? 0.14 : 0.88), w * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = vertical ? 'bold 34px system-ui, sans-serif' : 'bold 38px system-ui, sans-serif';
+  ctx.fillText('NAVRANG 2026', w / 2, h * 0.34);
+  ctx.fillStyle = '#be185d';
+  ctx.font = vertical ? 'bold 58px system-ui, sans-serif' : 'bold 62px system-ui, sans-serif';
+  ctx.fillText('झपूझी', w / 2, h * 0.58);
+  ctx.fillStyle = '#ea580c';
+  ctx.font = vertical ? 'bold 20px system-ui, sans-serif' : 'bold 22px system-ui, sans-serif';
+  ctx.fillText('VPM CULTURAL FEST', w / 2, h * 0.8);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBuntingFlagsGroup(width, y = 0, z = 0, segs = 12) {
+  const g = new THREE.Group();
+  const colors = [0xec4899, 0xfacc15, 0x06b6d4, 0xf97316, 0x22c55e, 0xa855f7];
+  const cord = new THREE.Mesh(
+    new THREE.BoxGeometry(width, 0.025, 0.025),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+  );
+  cord.position.set(0, y, z);
+  g.add(cord);
+  const flagGeo = new THREE.ConeGeometry(0.18, 0.36, 3);
+  flagGeo.rotateX(Math.PI);
+  for (let i = 0; i < segs; i++) {
+    const fx = -width * 0.48 + (i / Math.max(1, segs - 1)) * (width * 0.96);
+    const flag = new THREE.Mesh(
+      flagGeo,
+      new THREE.MeshStandardMaterial({ color: colors[i % colors.length], roughness: 0.65 })
+    );
+    flag.position.set(fx, y - 0.19 - Math.sin((i / segs) * Math.PI) * 0.14, z);
+    g.add(flag);
+  }
+  return g;
+}
+
+function createPottedArecaPlant(potMat, leafMat, scale = 1.0) {
+  const g = new THREE.Group();
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.21, 0.56, 10), potMat);
+  pot.position.y = 0.28;
+  g.add(pot);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.035, 6, 12), potMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.56;
+  g.add(rim);
+  const frondGeo = new THREE.ConeGeometry(0.24, 1.35, 4, 2);
+  frondGeo.scale(1.0, 1.0, 0.16);
+  frondGeo.translate(0, 0.68, 0);
+  for (let i = 0; i < 7; i++) {
+    const f = new THREE.Mesh(frondGeo, leafMat);
+    f.position.y = 0.52;
+    f.rotation.y = (i / 7) * Math.PI * 2;
+    f.rotation.x = 0.38 + (i % 2) * 0.24;
+    g.add(f);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
 function createAshokaTree(height = 8.8) {
   const group = new THREE.Group();
   const trunk = new THREE.Mesh(
@@ -150,31 +251,34 @@ function createAshokaTree(height = 8.8) {
   trunk.position.y = height * 0.32;
   group.add(trunk);
 
+  // Leaf-textured organic drooping Ashoka foliage (replaces smooth green cones!)
   const leafMats = [
-    new THREE.MeshStandardMaterial({ color: 0x42752e, roughness: 0.88 }),
-    new THREE.MeshStandardMaterial({ color: 0x518838, roughness: 0.86 }),
-    new THREE.MeshStandardMaterial({ color: 0x356426, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({
+      map: createLeafCanopyTexture('#2e5c24', '#40762e', '#5d933a', '#1b3a17', 401),
+      roughness: 0.94,
+    }),
+    new THREE.MeshStandardMaterial({
+      map: createLeafCanopyTexture('#386928', '#4f8633', '#6da141', '#21421b', 419),
+      roughness: 0.94,
+    }),
   ];
+  const puffGeo = createOrganicLeafPuffGeo(43, 1);
 
-  // Organic multi-cluster tall narrow Ashoka foliage
-  const clusterCount = 26;
+  const clusterCount = 30;
   for (let i = 0; i < clusterCount; i++) {
     const t = i / (clusterCount - 1);
     const angle = i * 2.39996;
-    const maxR = Math.sin(Math.pow(t, 0.65) * Math.PI) * 1.15 + (1 - t) * 0.55;
-    const rad = maxR * (0.28 + ((i * 7) % 5) * 0.09);
-    const clusterR = 0.55 + (1 - t) * 0.42;
-    const blob = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(clusterR, 1),
-      leafMats[i % leafMats.length]
-    );
+    const maxR = Math.sin(Math.pow(t, 0.62) * Math.PI) * 1.15 + (1 - t) * 0.45;
+    const rad = maxR * (0.28 + ((i * 7) % 5) * 0.08);
+    const clusterR = 0.5 + (1 - t) * 0.36;
+    const blob = new THREE.Mesh(puffGeo, leafMats[i % leafMats.length]);
     blob.position.set(
       Math.cos(angle) * rad,
-      1.95 + t * (height - 2.1),
+      1.85 + t * (height - 2.0),
       Math.sin(angle) * rad
     );
-    blob.scale.set(1.0, 1.32, 1.0);
-    blob.rotation.set((i % 3) * 0.2, angle, 0.1);
+    blob.scale.set(clusterR * 1.05, clusterR * 1.48, clusterR * 1.05);
+    blob.rotation.set((i % 3) * 0.25, angle, 0.14);
     blob.castShadow = true;
     blob.receiveShadow = true;
     group.add(blob);
@@ -276,95 +380,119 @@ export function createBrimsFountain(radius = 5.4) {
   const r = Math.max(3.8, Math.min(7.2, radius));
   const group = new THREE.Group();
 
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5c5046, roughness: 0.88 });
-  const tileMat = new THREE.MeshStandardMaterial({ map: createFountainTileTexture(), roughness: 0.36 });
+  // Crisp low dark-charcoal concrete outer curb matching real-life photo!
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4f545a, roughness: 0.86 });
+  const tileMat = new THREE.MeshStandardMaterial({ map: createFountainTileTexture(), roughness: 0.34 });
   const mosaicCapMat = new THREE.MeshStandardMaterial({
     map: createFountainTileTexture(),
     color: 0xdbeafe,
-    roughness: 0.32,
+    roughness: 0.3,
   });
   const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    roughness: 0.16,
-    metalness: 0.15,
+    color: 0x0ea5e9,
+    roughness: 0.12,
+    metalness: 0.22,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.72,
   });
   const monolithMat = new THREE.MeshStandardMaterial({
     map: createFlutedStoneTexture(),
     roughness: 0.72,
   });
 
-  const outerCurb = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.14, 0.54, 40), stoneMat);
-  outerCurb.position.y = 0.27;
+  const outerCurb = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.14, 0.56, 44), stoneMat);
+  outerCurb.position.y = 0.28;
   outerCurb.castShadow = true;
   outerCurb.receiveShadow = true;
   group.add(outerCurb);
 
   const planterSoil = new THREE.Mesh(
-    new THREE.CylinderGeometry(r - 0.16, r - 0.16, 0.55, 40),
-    new THREE.MeshStandardMaterial({ color: 0x4d8b31, roughness: 0.92 })
+    new THREE.CylinderGeometry(r - 0.16, r - 0.16, 0.56, 44),
+    new THREE.MeshStandardMaterial({ color: 0x3b6324, roughness: 0.94 })
   );
-  planterSoil.position.y = 0.28;
+  planterSoil.position.y = 0.285;
   group.add(planterSoil);
 
+  // Lush golden-duranta leaf-textured hedge ring (replaces octagonal nuggets!)
   const shrubMats = [
-    new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.88 }),
-    new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({
+      map: createLeafCanopyTexture('#588c1e', '#78ad2c', '#9acc38', '#335714', 521),
+      roughness: 0.9,
+    }),
+    new THREE.MeshStandardMaterial({
+      map: createLeafCanopyTexture('#46761b', '#629827', '#84b933', '#2a4a12', 541),
+      roughness: 0.92,
+    }),
   ];
-  const shrubCount = Math.floor(r * 5);
+  const puffGeo = createOrganicLeafPuffGeo(61, 1);
+  const shrubCount = Math.floor(r * 6.5);
   for (let i = 0; i < shrubCount; i++) {
     const a = (i / shrubCount) * Math.PI * 2;
-    const sr = r - 0.52;
-    const bush = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.32 + (i % 3) * 0.06, 0),
-      shrubMats[i % 2]
-    );
-    bush.position.set(Math.cos(a) * sr, 0.64, Math.sin(a) * sr);
-    bush.scale.set(1.25, 0.55, 1.25);
-    bush.castShadow = true;
+    const sr = r - 0.54;
+    const bush = new THREE.Mesh(puffGeo, shrubMats[i % 2]);
+    const s = 0.34 + (i % 3) * 0.05;
+    bush.position.set(Math.cos(a) * sr, 0.66, Math.sin(a) * sr);
+    bush.scale.set(s * 1.45, s * 0.62, s * 1.3);
+    bush.rotation.y = -a + i * 0.4;
     group.add(bush);
   }
 
-  const basinR = r - 0.98;
-  const water = new THREE.Mesh(new THREE.CylinderGeometry(basinR, basinR, 0.58, 36), waterMat);
-  water.position.y = 0.3;
-  group.add(water);
+  // Clean non-overlapping stepped aqua mosaic tiers (eliminates striped z-fighting!)
+  const basinR = r - 1.02;
+  const basinFloor = new THREE.Mesh(
+    new THREE.CylinderGeometry(basinR, basinR, 0.42, 40),
+    new THREE.MeshStandardMaterial({ color: 0x0c4a6e, roughness: 0.6 })
+  );
+  basinFloor.position.y = 0.4;
+  group.add(basinFloor);
 
   const tiers = [
-    { rad: basinR * 0.9, h: 0.24, y: 0.65 },
-    { rad: basinR * 0.74, h: 0.24, y: 0.89 },
-    { rad: basinR * 0.58, h: 0.24, y: 1.13 },
+    { rad: basinR * 0.88, h: 0.2, y: 0.72 },
+    { rad: basinR * 0.7, h: 0.22, y: 0.93 },
+    { rad: basinR * 0.52, h: 0.22, y: 1.15 },
   ];
-  const navyAccentMat = new THREE.MeshStandardMaterial({ color: 0x1e2b6b, roughness: 0.42, metalness: 0.12 });
+  const capTileMat = new THREE.MeshStandardMaterial({
+    color: 0xe6f4ff,
+    roughness: 0.24,
+    metalness: 0.08,
+  });
+  const navyAccentMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.4, metalness: 0.14 });
   for (const t of tiers) {
-    const step = new THREE.Mesh(new THREE.CylinderGeometry(t.rad, t.rad + 0.06, t.h, 36), tileMat);
+    const step = new THREE.Mesh(
+      new THREE.CylinderGeometry(t.rad, t.rad + 0.05, t.h, 40),
+      [tileMat, capTileMat, capTileMat]
+    );
     step.position.y = t.y;
     step.castShadow = true;
     step.receiveShadow = true;
     group.add(step);
 
-    // Subtle dark-navy mosaic accent strip radial dashes matching real-life BRIMS fountain
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2 + 0.4;
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.42, t.h + 0.01, 0.24), navyAccentMat);
-      band.position.set(Math.cos(a) * (t.rad - 0.06), t.y + 0.006, Math.sin(a) * (t.rad - 0.06));
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.42, t.h + 0.014, 0.22), navyAccentMat);
+      band.position.set(Math.cos(a) * (t.rad - 0.05), t.y + 0.008, Math.sin(a) * (t.rad - 0.05));
       band.rotation.y = -a + Math.PI / 2;
       group.add(band);
     }
   }
 
+  // Smooth glossy translucent water disc cleanly separated from tier tops
+  const waterDisc = new THREE.Mesh(new THREE.CircleGeometry(basinR - 0.04, 40), waterMat);
+  waterDisc.rotation.x = -Math.PI / 2;
+  waterDisc.position.y = 0.618;
+  group.add(waterDisc);
+
   // Three iconic fluted slanted monolith drums with bright blue mosaic tops
   const tallCyl = createSlantedCylinder(0.84, 3.45, -0.34, -0.16, monolithMat, mosaicCapMat);
-  tallCyl.position.set(-0.38, 1.12, -0.45);
+  tallCyl.position.set(-0.38, 1.24, -0.45);
   group.add(tallCyl);
 
   const midCyl = createSlantedCylinder(0.92, 2.25, 0.38, 0.14, monolithMat, mosaicCapMat);
-  midCyl.position.set(0.42, 1.12, 0.24);
+  midCyl.position.set(0.42, 1.24, 0.24);
   group.add(midCyl);
 
   const lowCyl = createSlantedCylinder(0.82, 1.05, 0.24, -0.22, monolithMat, mosaicCapMat);
-  lowCyl.position.set(-0.08, 1.12, 0.58);
+  lowCyl.position.set(-0.08, 1.24, 0.58);
   group.add(lowCyl);
 
   return group;
@@ -416,10 +544,11 @@ export function createBrimsEntrance() {
   group.add(landing);
 
   const memorialWall = new THREE.Mesh(
-    new THREE.BoxGeometry(13.8, 4.6, 0.36),
+    new THREE.BoxGeometry(13.8, 4.6, 0.42),
     new THREE.MeshStandardMaterial({ map: createMemorialWallTexture(), roughness: 0.55 })
   );
-  memorialWall.position.set(0, totalRise + 2.3, -1.65);
+  // Placed cleanly in front of midPoly facade so zero building windows bleed through!
+  memorialWall.position.set(0, totalRise + 2.3, -0.58);
   group.add(memorialWall);
 
   // Golden seated founder statue on stone pedestal at top center of stairs
@@ -487,6 +616,105 @@ export function createBrimsEntrance() {
   );
   engSign.position.set(0, 7.1, 1.62);
   group.add(engSign);
+
+  // Vibrant NAVRANG 2026 झपूझी fest banner hung across center fascia + colorful buntings!
+  const festBannerMat = new THREE.MeshStandardMaterial({
+    map: createNavrangBannerTexture(false),
+    roughness: 0.62,
+  });
+  const festBanner = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.75, 0.08), festBannerMat);
+  festBanner.position.set(0, 7.45, 1.72);
+  group.add(festBanner);
+  group.add(createBuntingFlagsGroup(13.6, 6.25, 1.48, 18));
+  group.add(createBuntingFlagsGroup(12.2, 8.92, 1.15, 16));
+  const leftBunting = createBuntingFlagsGroup(7.2, 5.8, 1.25, 10);
+  leftBunting.position.x = -12.4;
+  group.add(leftBunting);
+
+  // 4 potted plants on BRIMS granite landing beside founder statue (matching photo!)
+  const potTerrMat = new THREE.MeshStandardMaterial({ color: 0xb25a3a, roughness: 0.84 });
+  const potLeafMat = new THREE.MeshStandardMaterial({
+    map: createLeafCanopyTexture('#2e6f2b', '#448a34', '#63a33f', '#1c441c', 612),
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
+  for (const [px, pz] of [[-2.6, 0.85], [-1.0, 0.95], [1.2, 0.95], [2.5, 0.85]]) {
+    const p = createPottedArecaPlant(potTerrMat, potLeafMat, 0.78);
+    p.position.set(px, totalRise - 0.14, pz);
+    group.add(p);
+  }
+
+  // Stack of 9 grey molded plastic chairs beside left NCC sign (exact photo detail!)
+  const chairMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.58 });
+  for (let i = 0; i < 9; i++) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.44), chairMat);
+    seat.position.set(-9.4, 0.46 + i * 0.075, 5.95);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.05), chairMat);
+    back.position.set(-9.4, 0.68 + i * 0.075, 5.75);
+    group.add(seat, back);
+  }
+  for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.48, 5), chairMat);
+    leg.position.set(-9.4 + lx, 0.24, 5.95 + lz);
+    group.add(leg);
+  }
+
+  // BRIMS Left Side Courtyard Props (orange safety cone, twin blue/green dustbins, drain grate!)
+  const drainMat = new THREE.MeshStandardMaterial({
+    map: createDrainGrateTexture(14, 1),
+    roughness: 0.65,
+    metalness: 0.45,
+  });
+  const drainStrip = new THREE.Mesh(new THREE.PlaneGeometry(22, 0.72), drainMat);
+  drainStrip.rotation.x = -Math.PI / 2;
+  drainStrip.position.set(-3.0, 0.145, 11.4);
+  group.add(drainStrip);
+
+  const coneGroup = new THREE.Group();
+  const cBase = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.05, 0.46),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
+  );
+  cBase.position.y = 0.025;
+  const cBody = new THREE.Mesh(
+    new THREE.ConeGeometry(0.18, 0.76, 12),
+    new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.5 })
+  );
+  cBody.position.y = 0.4;
+  coneGroup.add(cBase, cBody);
+  coneGroup.position.set(-11.8, 0, 9.8);
+  group.add(coneGroup);
+
+  const dualBin = new THREE.Group();
+  const standMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.65 });
+  const barStand = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.06, 0.06), standMat);
+  barStand.position.y = 0.52;
+  dualBin.add(barStand);
+  for (const [bx, col] of [[-0.32, 0x2563eb], [0.32, 0x16a34a]]) {
+    const drum = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.2, 0.7, 12),
+      new THREE.MeshStandardMaterial({ color: col, roughness: 0.45 })
+    );
+    drum.position.set(bx, 0.62, 0);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.62, 6), standMat);
+    pole.position.set(bx, 0.31, 0);
+    dualBin.add(drum, pole);
+  }
+  dualBin.position.set(-13.8, 0, 9.4);
+  group.add(dualBin);
+
+  // Tall vertical NAVRANG 2026 fest banner + potted plants along left wing wall!
+  const vBanner = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 4.4, 2.2),
+    new THREE.MeshStandardMaterial({ map: createNavrangBannerTexture(true), roughness: 0.62 })
+  );
+  vBanner.position.set(-15.5, 6.4, 6.2);
+  group.add(vBanner);
+  for (let i = 0; i < 4; i++) {
+    const p = createPottedArecaPlant(potTerrMat, potLeafMat, 0.68);
+    p.position.set(-14.2 + i * 0.42, 0, 7.6 - i * 1.15);
+    group.add(p);
+  }
 
   // Open Upper Gallery with green balcony spandrel & columns
   const galleryCeiling = new THREE.Mesh(new THREE.BoxGeometry(14.0, 0.35, 3.0), whiteMat);
@@ -1536,14 +1764,85 @@ export function createGate1() {
   }
 
   const potMat = new THREE.MeshStandardMaterial({ color: 0xa14d31, roughness: 0.85 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.8 });
-  for (const [px, pz] of [[-7.8, 1.2], [-6.8, 1.35], [-8.8, 1.1]]) {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.56, 8), potMat);
-    pot.position.set(px, 0.28, pz);
-    group.add(pot);
-    const plant = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.45, 7), leafMat);
-    plant.position.set(px, 1.2, pz);
-    group.add(plant);
+  const leafMat = new THREE.MeshStandardMaterial({
+    map: createLeafCanopyTexture('#2e6f2b', '#448a34', '#63a33f', '#1c441c', 709),
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
+  for (const [px, pz, sc] of [[-7.8, 1.2, 0.95], [-6.8, 1.35, 1.05], [-8.8, 1.1, 0.88]]) {
+    const p = createPottedArecaPlant(potMat, leafMat, sc);
+    p.position.set(px, 0, pz);
+    group.add(p);
+  }
+
+  // Wide flush slotted iron storm-water drainage grating strip across Gate 1 driveway entrance!
+  const g1Drain = new THREE.Mesh(
+    new THREE.PlaneGeometry(10.8, 0.72),
+    new THREE.MeshStandardMaterial({ map: createDrainGrateTexture(10, 1), roughness: 0.6, metalness: 0.48 })
+  );
+  g1Drain.rotation.x = -Math.PI / 2;
+  g1Drain.position.set(0, 0.148, -4.6);
+  group.add(g1Drain);
+
+  // Sleek white wall wing + orange/black automatic boom barrier pedestal on left (north) edge!
+  const whiteWallMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f1, roughness: 0.82 });
+  const leftWhiteWing = new THREE.Mesh(new THREE.BoxGeometry(0.38, 2.8, 4.8), whiteWallMat);
+  leftWhiteWing.position.set(leftDrivewayX - 0.55, 1.4, -2.5);
+  group.add(leftWhiteWing);
+  const boomBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.45, 1.05, 0.38),
+    new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.45 })
+  );
+  boomBox.position.set(leftDrivewayX + 0.05, 0.52, -3.5);
+  const boomArm = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 4.2, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
+  );
+  boomArm.position.set(leftDrivewayX + 0.08, 2.85, -3.5);
+  group.add(boomBox, boomArm);
+
+  // Crisp white "सुरक्षा कक्ष" Security Guard Cabin on RIGHT (south) side matching real photo!
+  const kabinTex = createBannerTexture({
+    bg: '#f4f5f6',
+    border: '#cbd5e1',
+    lines: [{ text: 'सुरक्षा कक्ष', color: '#1e3a8a', font: 'bold 72px system-ui, sans-serif', y: 98 }],
+  });
+  const kabinSignMat = new THREE.MeshStandardMaterial({ map: kabinTex, roughness: 0.65 });
+  const guardHouse = new THREE.Group();
+  guardHouse.position.set(8.2, 0, -2.2);
+  const ghBase = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.75, 3.6), whiteWallMat);
+  ghBase.position.y = 1.38;
+  ghBase.castShadow = true;
+  const ghWinMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.25, metalness: 0.45 });
+  const ghWinFront = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.15, 0.08), ghWinMat);
+  ghWinFront.position.set(0, 1.55, 1.81);
+  const ghWinSide = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.15, 2.4), ghWinMat);
+  ghWinSide.position.set(-2.21, 1.55, 0);
+  const ghRoof = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.55, 4.2), whiteWallMat);
+  ghRoof.position.y = 2.95;
+  const ghSignFront = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.46), kabinSignMat);
+  ghSignFront.position.set(0, 2.96, 2.12);
+  const ghSignBack = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.46), kabinSignMat);
+  ghSignBack.rotation.y = Math.PI;
+  ghSignBack.position.set(0, 2.96, -2.12);
+  const ghSignSide = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.46), kabinSignMat);
+  ghSignSide.rotation.y = -Math.PI / 2;
+  ghSignSide.position.set(-2.46, 2.96, 0);
+  guardHouse.add(ghBase, ghWinFront, ghWinSide, ghRoof, ghSignFront, ghSignBack, ghSignSide);
+  group.add(guardHouse);
+  colliderBoxes.push({ cx: 8.2, cz: -2.2, hw: 2.35, hd: 1.9 });
+
+  // 5 lush potted ornamental areca palms lining front of सुरक्षा कक्ष!
+  const g1PotMat = new THREE.MeshStandardMaterial({ color: 0xb65d3d, roughness: 0.84 });
+  const g1LeafMat = new THREE.MeshStandardMaterial({
+    map: createLeafCanopyTexture('#2e6f2b', '#448a34', '#63a33f', '#1c441c', 701),
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
+  for (let i = 0; i < 5; i++) {
+    const p = createPottedArecaPlant(g1PotMat, g1LeafMat, 0.92 + (i % 2) * 0.22);
+    p.position.set(5.4 + i * 1.15, 0.08, -4.35);
+    group.add(p);
   }
 
   const auto = createAutoRickshaw();
@@ -1585,7 +1884,7 @@ export function createGate2({
     metalness: 0.34,
     side: THREE.DoubleSide,
   });
-  const ribMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.45 });
+  const ribMat = new THREE.MeshStandardMaterial({ color: 0xa17c2a, metalness: 0.4, roughness: 0.58 });
   const sideWallMat = new THREE.MeshStandardMaterial({
     color: 0xd9ceba,
     emissive: 0xdbeafe,
@@ -1593,7 +1892,7 @@ export function createGate2({
     roughness: 0.88,
   });
   const floorMat = new THREE.MeshStandardMaterial({
-    color: 0x9aa2ab,
+    color: 0xc5bba8,
     emissive: 0xcfe8ff,
     emissiveIntensity: 0.0,
     roughness: 0.88,
@@ -1918,16 +2217,90 @@ export function createGate2({
   entryPool.position.set(0, 0.155, 1.8);
   group.add(entryPool);
 
+  // Real-life Gate 2 Interior: Yellow queue barrier lanes, 3 stainless tripod turnstiles,
+  // chrome stanchion, twin-bay wooden cabinet, dual drain grates & potted entry ficus plants!
+  const yPostMat = new THREE.MeshStandardMaterial({ color: 0xd4a428, roughness: 0.55, metalness: 0.25 });
+  const greyBarMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.4, metalness: 0.65 });
+  const turnBlueMat = new THREE.MeshStandardMaterial({ color: 0xbde0f2, roughness: 0.35, metalness: 0.15 });
+  const woodCabMat = new THREE.MeshStandardMaterial({ color: 0x8a5b35, roughness: 0.78 });
+
+  // 4 parallel yellow queue barrier rail lines (leaves wide open central corridor -2.2 .. +1.2!)
+  for (const laneX of [-5.8, -3.4, 1.5, 3.8]) {
+    const startZ = -6.0;
+    const endZ = -L + 4.0;
+    const len = Math.abs(endZ - startZ);
+    const midZ = (startZ + endZ) * 0.5;
+    for (const ry of [0.55, 0.92]) {
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, len, 6), greyBarMat);
+      rail.rotation.x = Math.PI / 2;
+      rail.position.set(laneX, ry, midZ);
+      group.add(rail);
+    }
+    for (let pz = startZ; pz >= endZ; pz -= 3.2) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 1.05, 7), yPostMat);
+      post.position.set(laneX, 0.52, pz);
+      group.add(post);
+    }
+  }
+
+  // Twin-bay wooden ID/display cabinet shelf along center-right yellow rail
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.68, 2.8), woodCabMat);
+  cab.position.set(1.82, 0.66, -11.0);
+  group.add(cab);
+
+  // 3 stainless-steel & light-blue tripod ID turnstile gates + chrome belt stanchion
+  for (let i = 0; i < 3; i++) {
+    const tx = 3.2 + i * 1.55;
+    const tz = -5.2;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.02, 1.15), turnBlueMat);
+    body.position.set(tx, 0.51, tz);
+    const topCap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 1.2), greyBarMat);
+    topCap.position.set(tx, 1.06, tz);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.62, 6), greyBarMat);
+    arm.rotation.z = Math.PI / 2;
+    arm.position.set(tx - 0.35, 0.84, tz + 0.18);
+    group.add(body, topCap, arm);
+  }
+  const stanchionBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.04, 12), greyBarMat);
+  stanchionBase.position.set(2.55, 0.15, -3.5);
+  const stanchionPost = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.92, 8), greyBarMat);
+  stanchionPost.position.set(2.55, 0.61, -3.5);
+  group.add(stanchionBase, stanchionPost);
+
+  // Exterior dual iron storm-drainage grate strips + flanking lush potted ficus plants
+  const g2DrainTex = createDrainGrateTexture(14, 1);
+  const g2DrainMat = new THREE.MeshStandardMaterial({ map: g2DrainTex, roughness: 0.62, metalness: 0.45 });
+  for (const dz of [1.8, 3.0]) {
+    const grate = new THREE.Mesh(new THREE.PlaneGeometry(R * 2 - 1.2, 0.52), g2DrainMat);
+    grate.rotation.x = -Math.PI / 2;
+    grate.position.set(0, 0.152, dz);
+    group.add(grate);
+  }
+  const g2PotMat = new THREE.MeshStandardMaterial({ color: 0xb65d3d, roughness: 0.84 });
+  const g2LeafMat = new THREE.MeshStandardMaterial({
+    map: createLeafCanopyTexture('#2e6f2b', '#448a34', '#63a33f', '#1c441c', 777),
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
+  for (const [px, pz, sc] of [
+    [-6.6, 2.2, 1.05], [-5.3, 1.6, 0.92], [-7.6, 3.2, 0.95],
+    [5.3, 1.6, 0.96], [6.6, 2.4, 1.1], [7.6, 3.4, 0.92],
+  ]) {
+    const p = createPottedArecaPlant(g2PotMat, g2LeafMat, sc);
+    p.position.set(px, 0.14, pz);
+    group.add(p);
+  }
+
   const scooterColors = [0x475569, 0xe2e8f0, 0x991b1b, 0x1e3a8a];
   scooterColors.forEach((col, i) => {
     const sc = createScooter(col);
-    sc.position.set(-(R * 0.75) + i * 1.45, 0, 2.0);
-    sc.rotation.y = 0.3 - i * 0.12;
+    sc.position.set(-(R * 0.65) + i * 1.45, 0, 4.9);
+    sc.rotation.y = 0.25 - i * 0.1;
     group.add(sc);
   });
 
   const auto = createAutoRickshaw();
-  auto.position.set(R * 0.68, 0, 2.4);
+  auto.position.set(R * 0.72, 0, 5.2);
   auto.rotation.y = -0.95;
   group.add(auto);
   colliderBoxes.push({ cx: R * 0.68, cz: 2.4, hw: 1.2, hd: 1.35 });

@@ -6505,6 +6505,10 @@ if (DEBUG_MODE) {
     snapFollowCamera();
   };
   window.__vpmSetTime = (idx) => applyTimeOfDay(idx, true);
+  window.__vpmGetGates = () => ({
+    g1: teleportPoints.gate1 || null,
+    g2: gate2System?.group ? { x: gate2System.group.position.x, z: gate2System.group.position.z, rotY: gate2System.group.rotation.y, L: gate2System.tunnelLength } : null,
+  });
 }
 
 window.__VPM_CAMPUS_READY = true;
