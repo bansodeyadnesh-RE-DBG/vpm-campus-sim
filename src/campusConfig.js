@@ -67,8 +67,8 @@ export const BOUNDARY_CONFIG = {
   pillarSpacing: 4.8,
   roadCurbOffset: 3.4, // Outer road centerline -> West compound wall
   canalInnerClearance: 2.2, // Dry-land buffer inside the narrow west canal for the internal wall
-  creekShoreClearance: 2.8, // Dry-land buffer from Thane Creek & South Canal water edge
-  northFootpathClearance: 16.0, // Pushes North boundary far past the E-shaped building & footpath
+  creekShoreClearance: 1.4, // Dry-land buffer from Thane Creek & South Canal water edge
+  northFootpathClearance: 46.0, // Spacious North campus expansion for Jungle Grove & curved promenade
   maxCreekSearchDepth: 340, // Reaches Thane Creek beyond the green ground & café building
   southCanalSearchDepth: 110, // Reaches the full bend of the blue south canal
 };

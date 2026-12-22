@@ -55,6 +55,7 @@ import { createCourtyardPlaza, createCreekHorizonPolish } from './environmentPol
 import { createDeepRiverMaterial, buildShorelineEmbankment } from './riverWater.js';
 import { createGate1RightGarden } from './gardenPolish.js';
 import { createPolyCourtyardReplica } from './polyCourtyardReplica.js';
+import { createSportsComplexReplica } from './sportsComplexReplica.js';
 import {
   getLocalCacheSummary,
   clearAllLocalAssets,
@@ -2989,15 +2990,25 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
   const neShoreCorner = eastShorePts[0];
   const seShoreCorner = eastShorePts[eastShorePts.length - 1];
 
-  buildCompoundWallChain([nwOuterCorner, nwCanalJunction, neShoreCorner], 'North Wall');
-  buildCompoundWallChain(eastShorePts, 'East Thane Creek Wall');
+  const northEndPt = { x: Math.max(neShoreCorner.x, 144.2), z: Math.min(neShoreCorner.z, -153) };
+  buildCompoundWallChain([nwOuterCorner, nwCanalJunction, northEndPt], 'North Wall');
+  // Replace middle opaque East block wall along G-1 / Open Ground / G-2 (-114 < z < 48)
+  // with the open panoramic low seawall curb + pergola railing in sportsComplexReplica.js!
+  const eastNorthSeg = eastShorePts.filter((p) => p.z <= -114);
+  const eastSouthSeg = eastShorePts.filter((p) => p.z >= 48);
+  buildCompoundWallChain(
+    [northEndPt, { x: 143.6, z: -130 }, { x: 141.6, z: -112 }],
+    'East Thane Creek North'
+  );
+  if (eastNorthSeg.length >= 2) buildCompoundWallChain(eastNorthSeg, 'East Thane Creek Far North');
+  if (eastSouthSeg.length >= 2) buildCompoundWallChain(eastSouthSeg, 'East Thane Creek South');
   if (eastShorePts.length > 0) {
     const midShore = eastShorePts[Math.floor(eastShorePts.length / 2)];
     teleportPoints.creekside = {
-      x: midShore.x - E.x * 6.5,
-      z: midShore.z - E.z * 6.5,
-      lookX: midShore.x + E.x * 24,
-      lookZ: midShore.z + E.z * 24,
+      x: 138.4,
+      z: -26.0,
+      lookX: 168.0,
+      lookZ: -26.0,
     };
     const creekPolish = createCreekHorizonPolish({ eastShorePts, eastNormal: E });
     scene.add(creekPolish.group);
@@ -3362,33 +3373,32 @@ async function loadCampus() {
       ['wood', 'scrub'].includes(props.natural)
     ) {
       for (const poly of getPolygons(geom)) {
+        const isSportsTurf = feature.id === 'way/234982542' || /^turf$/i.test((props.name || '').trim());
+        // Replace old single turf polygon with G-1 + Open Ground + G-2 replica
+        if (isSportsTurf) continue;
         const fp = makeFootprintRecord(poly, { name: props.name || '' });
         greenFootprints.push(fp);
         // Replace flat green basketball court rectangle with our high-detail replica
         if (feature.id === 'way/969607266') continue;
         const geo = new THREE.ShapeGeometry(buildShape(poly));
         geo.rotateX(-Math.PI / 2);
-        const isSportsTurf = /^turf$/i.test((props.name || '').trim());
-        const mesh = new THREE.Mesh(geo, isSportsTurf ? sportsTurfMat : turfMat);
+        const mesh = new THREE.Mesh(geo, turfMat);
         mesh.position.y = 0.032;
         mesh.receiveShadow = true;
         landscapeGroup.add(mesh);
-        if (isSportsTurf) {
-          addSportsTurfMarkings(fp);
-          addSportsTurfPerimeter(fp);
-          teleportPoints.turf = {
-            x: fp.cx,
-            z: fp.cz,
-            lookX: fp.cx + 24,
-            lookZ: fp.cz - 8,
-          };
-        }
       }
       continue;
     }
 
     if (props.highway && geom.type === 'LineString') {
-      roadFeatures.push({ coords: geom.coordinates, props });
+      // Remove the cramped old perimeter footpath hugging the turf & Polytechnic north wall
+      // (indices 17..23 of way/1482007593) — replaced by the wide creekside pergola promenade!
+      if (feature.id === 'way/1482007593' && geom.coordinates.length >= 26) {
+        roadFeatures.push({ coords: geom.coordinates.slice(0, 17), props });
+        roadFeatures.push({ coords: geom.coordinates.slice(24), props });
+      } else {
+        roadFeatures.push({ coords: geom.coordinates, props });
+      }
       continue;
     }
 
@@ -3814,6 +3824,47 @@ async function loadCampus() {
   batchGroupMeshes(allRoofsGroup, { forceNoCastShadow: isMobileDevice });
   scene.add(allRoofsGroup);
 
+  // Build expanded G-1 Turf Arena, Open Ground, G-2 Turf Arena, Creeper Pergola Promenade & Jungle Grove
+  sportsComplexSystem = createSportsComplexReplica({ createScooter });
+  scene.add(sportsComplexSystem.group);
+  registerGroupBoxColliders(sportsComplexSystem.group, sportsComplexSystem.colliders);
+  sanctuaryPoolMeshes.push(...sportsComplexSystem.poolMeshes);
+  landmarkClearZones.push(...sportsComplexSystem.clearZones);
+  detectedSportsPitch = sportsComplexSystem.g1PitchInfo;
+  miniGames?.setPitchInfo(detectedSportsPitch);
+  teleportPoints.turf = { x: 73.5, z: 17.0, lookX: 106.0, lookZ: 17.0 };
+  teleportPoints.creekside = { x: 138.4, z: -26.0, lookX: 168.0, lookZ: -26.0 };
+  // Push G-1 and G-2 rectangles to mini-map greens so radar reflects the real 2-turf layout
+  for (const [gx0, gz0, gx1, gz1, gName] of [
+    [81, -5, 131, 39, 'Turf G-1'],
+    [99, -96, 132, -52, 'Turf G-2'],
+  ]) {
+    const outer = [
+      { x: gx0, z: gz0 },
+      { x: gx1, z: gz0 },
+      { x: gx1, z: gz1 },
+      { x: gx0, z: gz1 },
+      { x: gx0, z: gz0 },
+    ];
+    greenFootprints.push({ outer, cx: (gx0 + gx1) * 0.5, cz: (gz0 + gz1) * 0.5, name: gName });
+  }
+  // Register promenade segments for A* smart pathfinding
+  for (let i = 0; i < sportsComplexSystem.promenadePts.length - 1; i++) {
+    const a = sportsComplexSystem.promenadePts[i];
+    const b = sportsComplexSystem.promenadePts[i + 1];
+    roadSegments.push({
+      ax: a.x,
+      az: a.z,
+      bx: b.x,
+      bz: b.z,
+      halfWidth: 1.9,
+      minX: Math.min(a.x, b.x) - 2.0,
+      maxX: Math.max(a.x, b.x) + 2.0,
+      minZ: Math.min(a.z, b.z) - 2.0,
+      maxZ: Math.max(a.z, b.z) + 2.0,
+    });
+  }
+
   populateEnvironment();
   // Add soft warm sanctuary ground spill pools at Gate 1, Cafe, Canteen & Stationery
   const sanctuarySpots = [];
@@ -3892,6 +3943,9 @@ async function loadCampus() {
       return { x: m.x, z: -m.y };
     })
   );
+  if (sportsComplexSystem?.promenadePts?.length) {
+    mapRoads.push(sportsComplexSystem.promenadePts);
+  }
   const mapPins = [
     teleportPoints.gate1 && { id: 'gate1', label: 'Gate 1', icon: '🚪', color: '#93c5fd', ...teleportPoints.gate1 },
     teleportPoints.polytechnicGround && { id: 'polytechnic', label: 'Polytechnic', icon: '🏛️', color: '#fbbf24', ...teleportPoints.polytechnicGround },
@@ -3910,7 +3964,7 @@ async function loadCampus() {
     pins: mapPins,
   });
   // Build obstacle-avoiding A* pathfinder for smart map + 3D glittery routes
-  let pfMinX = -150, pfMaxX = 190, pfMinZ = -170, pfMaxZ = 190;
+  let pfMinX = -150, pfMaxX = 195, pfMinZ = -180, pfMaxZ = 190;
   for (const p of mapPins) {
     pfMinX = Math.min(pfMinX, p.x - 35);
     pfMaxX = Math.max(pfMaxX, p.x + 35);
@@ -3963,6 +4017,7 @@ let bistroSystem = null;
 let gate2System = null;
 let gate1GardenSystem = null;
 let polyCourtyardSystem = null;
+let sportsComplexSystem = null;
 let stationerySystem = null;
 let hasCoffee = false;
 let currentHeldItemId = '';
@@ -4281,6 +4336,10 @@ function syncSceneFromTimeState() {
   if (polyCourtyardSystem?.updateLighting) {
     const nf = Math.min(1.35, Math.max(0.0, (currentTimeState.windowGlow / 0.58) * gScale));
     polyCourtyardSystem.updateLighting(nf);
+  }
+  if (sportsComplexSystem?.updateLighting) {
+    const nf = Math.min(1.35, Math.max(0.0, (currentTimeState.windowGlow / 0.58) * gScale));
+    sportsComplexSystem.updateLighting(nf);
   }
   stationerySystem?.updateLighting(
     Math.min(1.25, (currentTimeState.windowGlow / 0.58) * gScale),

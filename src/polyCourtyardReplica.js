@@ -19,7 +19,7 @@ function seededRng(seed = 101) {
  * Rich painted botanical leaf-cluster texture so foliage puffs read like real dense
  * tropical almond / neem leaves instead of smooth plastic cushions!
  */
-function createLeafCanopyTexture(baseHex, midHex, tipHex, darkHex, seed = 42) {
+export function createLeafCanopyTexture(baseHex, midHex, tipHex, darkHex, seed = 42) {
   const { canvas, ctx } = makeCanvas(256, 256);
   const rng = seededRng(seed);
 
@@ -73,7 +73,7 @@ function createLeafCanopyTexture(baseHex, midHex, tipHex, darkHex, seed = 42) {
  * Deterministic bumpy organic cluster geometry (perturbed normals + leaf-tuft silhouette)
  * shared across all shade trees and border shrubs for zero extra draw memory.
  */
-function createOrganicLeafPuffGeo(seed = 13, detail = 2) {
+export function createOrganicLeafPuffGeo(seed = 13, detail = 2) {
   const geo = new THREE.IcosahedronGeometry(1.0, detail);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -91,7 +91,7 @@ function createOrganicLeafPuffGeo(seed = 13, detail = 2) {
   return geo;
 }
 
-function createCoolFloodPoolTexture() {
+export function createCoolFloodPoolTexture() {
   const { canvas, ctx } = makeCanvas(256, 256);
   const grad = ctx.createRadialGradient(128, 128, 10, 128, 128, 126);
   grad.addColorStop(0, 'rgba(220, 238, 255, 0.56)');
@@ -456,7 +456,7 @@ function createConcreteSlabApronTexture() {
  * Multi-canopy organic shade tree using dense leaf-painted textures + bumped multi-tuft
  * crowns clustered around forked branching trunks.
  */
-function buildOrganicShadeTree({
+export function buildOrganicShadeTree({
   height = 10.5,
   spread = 5.4,
   trunks = 2,
@@ -559,7 +559,7 @@ function buildOrganicShadeTree({
   return g;
 }
 
-function buildCoconutPalm({ height = 24.5, leanX = 1.6, leanZ = -0.8, barkMat, frondMat, seed = 1 }) {
+export function buildCoconutPalm({ height = 24.5, leanX = 1.6, leanZ = -0.8, barkMat, frondMat, seed = 1 }) {
   const rng = seededRng(seed);
   const g = new THREE.Group();
   const curve = new THREE.CatmullRomCurve3([
