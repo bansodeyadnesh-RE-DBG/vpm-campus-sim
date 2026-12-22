@@ -37,10 +37,16 @@ export function createAudioEngine() {
   let sfxGain = null;
   let ambientGain = null;
   let noiseBuffer = null;
+  let pinkNoiseBuffer = null;
   let breezeNode = null;
   let breezeFilter = null;
   let breezeSubGain = null;
+  let creekMixGain = null;
+  let droneMixGain = null;
+  const ambientLoopNodes = [];
   let ambientTimer = null;
+  let nightCreekTimer = null;
+  let nightDroneTimer = null;
   let currentTimePreset = 'morning';
 
   let enabled = safeGet(STORAGE_AUDIO_ENABLED_KEY) !== '0';
@@ -70,10 +76,33 @@ export function createAudioEngine() {
     return buffer;
   }
 
+  function createPinkNoiseBuffer(c) {
+    const length = c.sampleRate * 4;
+    const buffer = c.createBuffer(2, length, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const out = buffer.getChannelData(ch);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < length; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.065;
+        b6 = w * 0.115926;
+      }
+    }
+    return buffer;
+  }
+
   function startAmbientLoop(c) {
     if (breezeNode) return;
     try {
       noiseBuffer = noiseBuffer || createNoiseBuffer(c);
+      pinkNoiseBuffer = pinkNoiseBuffer || createPinkNoiseBuffer(c);
+
       const src = c.createBufferSource();
       src.buffer = noiseBuffer;
       src.loop = true;
@@ -91,19 +120,137 @@ export function createAudioEngine() {
       breezeSubGain.connect(ambientGain);
       src.start();
       breezeNode = src;
+      ambientLoopNodes.push(src);
 
-      // Schedule gentle procedural birdsong (Morning/Midday) or cricket chirps (Evening/Night)
+      // --- #2 Thane Creek Night Waters (Voted Night Ambience) ---
+      creekMixGain = c.createGain();
+      creekMixGain.gain.value = 0.0001;
+      creekMixGain.connect(ambientGain);
+
+      const cBed = c.createBufferSource();
+      cBed.buffer = pinkNoiseBuffer;
+      cBed.loop = true;
+      const cLp = c.createBiquadFilter();
+      cLp.type = 'lowpass';
+      cLp.frequency.value = 460;
+      const cBedG = c.createGain();
+      cBedG.gain.value = 0.58;
+      cBed.connect(cLp);
+      cLp.connect(cBedG);
+      cBedG.connect(creekMixGain);
+      cBed.start();
+      ambientLoopNodes.push(cBed);
+
+      const cLap = c.createBufferSource();
+      cLap.buffer = pinkNoiseBuffer;
+      cLap.loop = true;
+      const cBp = c.createBiquadFilter();
+      cBp.type = 'bandpass';
+      cBp.frequency.value = 880;
+      cBp.Q.value = 0.7;
+      const cLapG = c.createGain();
+      cLapG.gain.value = 0.22;
+      const cLfo = c.createOscillator();
+      cLfo.frequency.value = 0.17;
+      const cLfoG = c.createGain();
+      cLfoG.gain.value = 0.16;
+      cLfo.connect(cLfoG);
+      cLfoG.connect(cLapG.gain);
+      cLap.connect(cBp);
+      cBp.connect(cLapG);
+      cLapG.connect(creekMixGain);
+      cLap.start();
+      cLfo.start();
+      ambientLoopNodes.push(cLap, cLfo);
+
+      // --- #5 Abandoned Campus Sub-Drone (Voted Night Ambience) ---
+      droneMixGain = c.createGain();
+      droneMixGain.gain.value = 0.0001;
+      droneMixGain.connect(ambientGain);
+
+      const dLfo = c.createOscillator();
+      dLfo.frequency.value = 0.09;
+      dLfo.start();
+      ambientLoopNodes.push(dLfo);
+
+      const droneFreqs = [55.0, 58.27, 110.0, 164.8];
+      droneFreqs.forEach((f, idx) => {
+        const osc = c.createOscillator();
+        osc.type = idx < 2 ? 'sawtooth' : 'sine';
+        osc.frequency.value = f;
+        const lp = c.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = idx < 2 ? 155 : 420;
+        const g = c.createGain();
+        g.gain.value = idx < 2 ? 0.14 : 0.055;
+        const lfoG = c.createGain();
+        lfoG.gain.value = g.gain.value * 0.45;
+        dLfo.connect(lfoG);
+        lfoG.connect(g.gain);
+        osc.connect(lp);
+        lp.connect(g);
+        g.connect(droneMixGain);
+        osc.start();
+        ambientLoopNodes.push(osc);
+      });
+
+      // Schedule gentle procedural birdsong (Morning/Midday/Golden)
       ambientTimer = setInterval(() => {
         if (!ctx || ctx.state !== 'running' || !enabled || !ambientEnabled || masterVolume <= 0.01) return;
         if (currentTimePreset === 'morning' || currentTimePreset === 'midday') {
           if (Math.random() < 0.62) playBirdChirp();
         } else if (currentTimePreset === 'golden') {
-          if (Math.random() < 0.35) playBirdChirp(true);
-          else if (Math.random() < 0.45) playCricketChirp();
-        } else {
-          if (Math.random() < 0.78) playCricketChirp();
+          if (Math.random() < 0.32) playBirdChirp(true);
         }
       }, 2400);
+
+      // Night creek droplet plinks (subtle glassy shoreline shimmer)
+      nightCreekTimer = setInterval(() => {
+        if (!ctx || ctx.state !== 'running' || !enabled || !ambientEnabled || masterVolume <= 0.01) return;
+        if (currentTimePreset !== 'evening' && currentTimePreset !== 'golden') return;
+        if (currentTimePreset === 'golden' && Math.random() > 0.35) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        const f0 = 600 + Math.random() * 680;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f0, now);
+        osc.frequency.exponentialRampToValueAtTime(f0 * 1.65, now + 0.08);
+        og.gain.setValueAtTime(0.0001, now);
+        og.gain.linearRampToValueAtTime(0.036, now + 0.01);
+        og.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+        if (typeof ctx.createStereoPanner === 'function') {
+          const pan = ctx.createStereoPanner();
+          pan.pan.value = Math.random() * 1.4 - 0.7;
+          osc.connect(og);
+          og.connect(pan);
+          pan.connect(creekMixGain);
+        } else {
+          osc.connect(og);
+          og.connect(creekMixGain);
+        }
+        osc.start(now);
+        osc.stop(now + 0.16);
+      }, 780);
+
+      // Sparse cold metallic shimmer swell layered on Abandoned Campus Sub-Drone
+      nightDroneTimer = setInterval(() => {
+        if (!ctx || ctx.state !== 'running' || !enabled || !ambientEnabled || masterVolume <= 0.01) return;
+        if (currentTimePreset !== 'evening') return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = 520 + Math.random() * 240;
+        const og = ctx.createGain();
+        og.gain.setValueAtTime(0.0001, now);
+        og.gain.linearRampToValueAtTime(0.025, now + 1.2);
+        og.gain.exponentialRampToValueAtTime(0.0001, now + 4.0);
+        osc.connect(og);
+        og.connect(droneMixGain);
+        osc.start(now);
+        osc.stop(now + 4.2);
+      }, 5200);
+
       applyAmbientMood();
     } catch {
       // Ignore autoplay / restricted audio graph errors
@@ -116,15 +263,24 @@ export function createAudioEngine() {
     if (currentTimePreset === 'morning') {
       breezeFilter.frequency.setTargetAtTime(460, now, 0.4);
       breezeSubGain.gain.setTargetAtTime(0.14, now, 0.4);
+      creekMixGain?.gain.setTargetAtTime(0.0, now, 0.7);
+      droneMixGain?.gain.setTargetAtTime(0.0, now, 0.7);
     } else if (currentTimePreset === 'midday') {
       breezeFilter.frequency.setTargetAtTime(520, now, 0.4);
       breezeSubGain.gain.setTargetAtTime(0.1, now, 0.4);
+      creekMixGain?.gain.setTargetAtTime(0.0, now, 0.7);
+      droneMixGain?.gain.setTargetAtTime(0.0, now, 0.7);
     } else if (currentTimePreset === 'golden') {
       breezeFilter.frequency.setTargetAtTime(340, now, 0.4);
-      breezeSubGain.gain.setTargetAtTime(0.18, now, 0.4);
+      breezeSubGain.gain.setTargetAtTime(0.14, now, 0.4);
+      creekMixGain?.gain.setTargetAtTime(0.24, now, 0.9);
+      droneMixGain?.gain.setTargetAtTime(0.12, now, 0.9);
     } else {
+      // Night: voted combo (#2 Thane Creek Night Waters + #5 Abandoned Campus Sub-Drone)
       breezeFilter.frequency.setTargetAtTime(240, now, 0.4);
-      breezeSubGain.gain.setTargetAtTime(0.15, now, 0.4);
+      breezeSubGain.gain.setTargetAtTime(0.05, now, 0.6);
+      creekMixGain?.gain.setTargetAtTime(0.62, now, 1.0);
+      droneMixGain?.gain.setTargetAtTime(0.48, now, 1.0);
     }
   }
 
@@ -368,8 +524,16 @@ export function createAudioEngine() {
     },
     dispose() {
       if (ambientTimer) clearInterval(ambientTimer);
+      if (nightCreekTimer) clearInterval(nightCreekTimer);
+      if (nightDroneTimer) clearInterval(nightDroneTimer);
       ambientTimer = null;
-      try { breezeNode?.stop(); } catch {}
+      nightCreekTimer = null;
+      nightDroneTimer = null;
+      for (const nd of ambientLoopNodes) {
+        try { nd?.stop?.(); } catch {}
+      }
+      ambientLoopNodes.length = 0;
+      breezeNode = null;
       try { ctx?.close(); } catch {}
       ctx = null;
     },
