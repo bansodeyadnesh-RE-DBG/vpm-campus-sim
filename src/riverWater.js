@@ -148,9 +148,6 @@ export function createDeepRiverMaterial() {
     uniforms,
     vertexShader,
     fragmentShader,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
   });
 
   mat.userData.updateEnvironment = ({

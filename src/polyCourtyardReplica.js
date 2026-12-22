@@ -19,7 +19,11 @@ function seededRng(seed = 101) {
  * Rich painted botanical leaf-cluster texture so foliage puffs read like real dense
  * tropical almond / neem leaves instead of smooth plastic cushions!
  */
+const _leafTexCache = new Map();
+
 export function createLeafCanopyTexture(baseHex, midHex, tipHex, darkHex, seed = 42) {
+  const key = `${baseHex}|${midHex}|${tipHex}|${darkHex}|${seed}`;
+  if (_leafTexCache.has(key)) return _leafTexCache.get(key);
   const { canvas, ctx } = makeCanvas(256, 256);
   const rng = seededRng(seed);
 
@@ -66,6 +70,7 @@ export function createLeafCanopyTexture(baseHex, midHex, tipHex, darkHex, seed =
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
+  _leafTexCache.set(key, tex);
   return tex;
 }
 
@@ -1011,6 +1016,7 @@ export function createPolyCourtyardReplica({ createScooter, brimsHeight = 14.0 }
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(fx, 0.082, fz + (fz < 0 ? 7.0 : -7.0));
     pool.visible = false;
+    pool.userData.noBatch = true;
     courtRoot.add(pool);
     poolMeshes.push(pool);
   }

@@ -474,8 +474,23 @@ function buildPromenadeRibbon(points, width = 3.4, y = 0.075, mat) {
  * - New Walk Path: Wide flagstone creekside promenade with rusted-steel creeper pergola tunnel & panoramic seawall
  * - Trees / Jungle-like: Lush tropical woodland behind Polytechnic with thick roots, wild ginger fans, PVC pipe & dustbin
  */
-export function createSportsComplexReplica({ createScooter }) {
+function createWarmPathPoolTexture() {
+  const { canvas, ctx } = makeCanvas(128, 128);
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255, 206, 128, 0.42)');
+  grad.addColorStop(0.42, 'rgba(255, 184, 96, 0.18)');
+  grad.addColorStop(0.8, 'rgba(255, 150, 62, 0.04)');
+  grad.addColorStop(1, 'rgba(255, 150, 62, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createSportsComplexReplica({ createScooter, eastSouthAnchor = null }) {
   const group = new THREE.Group();
+  group.userData.noCameraCollide = true;
   const colliders = [];
   const poolMeshes = [];
 
@@ -551,6 +566,13 @@ export function createSportsComplexReplica({ createScooter }) {
     emissiveIntensity: 0.15,
     roughness: 0.3,
   });
+  const warmPathPoolMat = new THREE.MeshBasicMaterial({
+    map: createWarmPathPoolTexture(),
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
 
   const jungleFoliage = [
     new THREE.MeshStandardMaterial({ map: createLeafCanopyTexture('#244d23', '#35682c', '#4b8236', '#142c13', 201), roughness: 0.96 }),
@@ -584,38 +606,39 @@ export function createSportsComplexReplica({ createScooter }) {
   const soilMoundMat = new THREE.MeshStandardMaterial({ color: 0x8b5634, roughness: 0.97 });
 
   // =========================================================================
-  // 0. EXTENDED CREEK-SIDE DRY TERRACE (ensures zero water poking under paths!)
+  // 0. EXTENDED CREEK-SIDE DRY TERRACE (solid BoxGeometry slabs — never inverted!)
   // =========================================================================
-  const terracePts = [
-    [54, 48],
-    [139.2, 48],
-    [143.6, -18],
-    [143.6, -116],
-    [136.5, -143],
-    [114, -155],
-    [68, -156],
-    [24, -149],
-    [22, -122],
-    [38, -104],
-    [68, -96],
-    [76, -54],
-    [54, -4],
-  ];
-  const terraceShape = new THREE.Shape();
-  terraceShape.moveTo(terracePts[0][0], -terracePts[0][1]);
-  for (let i = 1; i < terracePts.length; i++) terraceShape.lineTo(terracePts[i][0], -terracePts[i][1]);
-  terraceShape.closePath();
-  const terraceGeo = new THREE.ShapeGeometry(terraceShape);
-  terraceGeo.rotateX(-Math.PI / 2);
-  // Placed cleanly above waterMat (0.028) so Thane Creek never leaks onto the promenade!
-  const terraceMesh = new THREE.Mesh(terraceGeo, new THREE.MeshStandardMaterial({ color: 0xbcb5a8, roughness: 0.94 }));
-  terraceMesh.position.y = 0.056;
-  terraceMesh.receiveShadow = true;
-  group.add(terraceMesh);
+  const seJoin = eastSouthAnchor || { x: 126.0, z: 58.0 };
+  const terraceMat = new THREE.MeshStandardMaterial({ color: 0xbcb5a8, roughness: 0.94, side: THREE.DoubleSide });
+  // Main north-east terrace deck covering G-1, Open Ground, G-2 & creek promenade (top = 0.046 > water 0.028!)
+  const terraceMain = new THREE.Mesh(new THREE.BoxGeometry(65.5, 0.02, 165.0), terraceMat);
+  terraceMain.position.set(111.4, 0.036, -33.5); // x: 78.65..144.15, z: -116..+49
+  terraceMain.receiveShadow = true;
+  group.add(terraceMain);
+  // North terrace deck covering the jungle grove & curved north loop (top = 0.046)
+  const terraceNorth = new THREE.Mesh(new THREE.BoxGeometry(118.0, 0.02, 48.0), terraceMat);
+  terraceNorth.position.set(83.0, 0.036, -133.0); // x: 24..142, z: -157..-109
+  terraceNorth.receiveShadow = true;
+  group.add(terraceNorth);
+  // Solid SE promenade corner deck seamlessly meeting East Thane Creek South wall
+  const seLen = Math.hypot(140.6 - seJoin.x, 49.0 - seJoin.z) + 2.5;
+  const terraceSE = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.02, seLen + 14.0), terraceMat);
+  terraceSE.position.set((140.6 + seJoin.x) * 0.5 - 3.0, 0.036, (49.0 + seJoin.z) * 0.5 + 3.0);
+  terraceSE.rotation.y = Math.atan2(140.6 - seJoin.x, 49.0 - seJoin.z);
+  terraceSE.receiveShadow = true;
+  group.add(terraceSE);
+  // Subtle concrete bridge bed directly under the SE curved promenade approach
+  const seApproachLen = Math.hypot(135.8 - 118.9, 36.0 - 74.4) + 2.0;
+  const terraceApproach = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.02, seApproachLen), terraceMat);
+  terraceApproach.position.set((135.8 + 118.9) * 0.5, 0.036, (36.0 + 74.4) * 0.5);
+  terraceApproach.rotation.y = Math.atan2(135.8 - 118.9, 36.0 - 74.4);
+  terraceApproach.receiveShadow = true;
+  group.add(terraceApproach);
 
-  // Subtle creekside embankment stone face descending into water along x = 138.5..143.5
+  // Subtle creekside embankment stone face descending into water along outer terrace edge
   const bankPts = [
-    [138.8, 48], [141.5, 18], [143.6, -18], [143.6, -68], [143.4, -114], [136.5, -141],
+    [seJoin.x + 0.5, seJoin.z + 1.0],
+    [140.6, 49.0], [143.2, 12.0], [144.2, -18], [144.2, -68], [144.0, -114], [136.5, -141],
   ];
   for (let i = 0; i < bankPts.length - 1; i++) {
     const [ax, az] = bankPts[i];
@@ -628,10 +651,10 @@ export function createSportsComplexReplica({ createScooter }) {
   }
 
   // =========================================================================
-  // 1. PARKING APRON + SCOOTER ROW (West of G-1 — matches photo!)
+  // 1. PARKING APRON + SCOOTER ROW (top Y = 0.024 — strictly BELOW roads 0.052+!)
   // =========================================================================
-  const parkingApron = new THREE.Mesh(new THREE.BoxGeometry(27, 0.04, 48), parkingMat);
-  parkingApron.position.set(67.5, 0.054, 20);
+  const parkingApron = new THREE.Mesh(new THREE.BoxGeometry(27, 0.02, 48), parkingMat);
+  parkingApron.position.set(67.5, 0.014, 20);
   parkingApron.receiveShadow = true;
   group.add(parkingApron);
 
@@ -682,10 +705,10 @@ export function createSportsComplexReplica({ createScooter }) {
   const g1L = 44; // z: -5..39
   const g1H = 14.0;
 
-  const g1Pitch = new THREE.Mesh(new THREE.BoxGeometry(g1W, 0.056, g1L), [
+  const g1Pitch = new THREE.Mesh(new THREE.BoxGeometry(g1W, 0.036, g1L), [
     concreteMat, concreteMat, g1TurfMat, concreteMat, concreteMat, concreteMat,
   ]);
-  g1Pitch.position.set(g1CX, 0.054, g1CZ);
+  g1Pitch.position.set(g1CX, 0.046, g1CZ); // top = 0.064 (+20mm above terraceMesh)
   g1Pitch.receiveShadow = true;
   group.add(g1Pitch);
 
@@ -831,8 +854,9 @@ export function createSportsComplexReplica({ createScooter }) {
     for (const pz of [g1CZ - 10, g1CZ + 10]) {
       const pool = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), coolFloodPoolMat);
       pool.rotation.x = -Math.PI / 2;
-      pool.position.set(px, 0.088, pz);
+      pool.position.set(px, 0.092, pz);
       pool.visible = false;
+      pool.userData.noBatch = true;
       group.add(pool);
       poolMeshes.push(pool);
     }
@@ -841,10 +865,10 @@ export function createSportsComplexReplica({ createScooter }) {
   // =========================================================================
   // 3. OPEN GROUND — Middle Sandy Cricket & Multi-Sport Field (Video 2!)
   // =========================================================================
-  const openGround = new THREE.Mesh(new THREE.BoxGeometry(54, 0.04, 43), [
+  const openGround = new THREE.Mesh(new THREE.BoxGeometry(54, 0.02, 43), [
     openEarthMat, openEarthMat, openEarthMat, openEarthMat, openEarthMat, openEarthMat,
   ]);
-  openGround.position.set(105.5, 0.052, -27.5); // x: 78.5..132.5, z: -49..-6
+  openGround.position.set(105.5, 0.044, -27.5); // top = 0.054 (+10mm above terraceMesh)
   openGround.receiveShadow = true;
   group.add(openGround);
 
@@ -920,10 +944,10 @@ export function createSportsComplexReplica({ createScooter }) {
   const g2L = 44; // z: -96..-52
   const g2H = 12.6;
 
-  const g2Pitch = new THREE.Mesh(new THREE.BoxGeometry(g2W, 0.056, g2L), [
+  const g2Pitch = new THREE.Mesh(new THREE.BoxGeometry(g2W, 0.036, g2L), [
     concreteMat, concreteMat, g2TurfMat, concreteMat, concreteMat, concreteMat,
   ]);
-  g2Pitch.position.set(g2CX, 0.054, g2CZ);
+  g2Pitch.position.set(g2CX, 0.046, g2CZ); // top = 0.064 (+20mm above terraceMesh)
   g2Pitch.receiveShadow = true;
   group.add(g2Pitch);
 
@@ -1014,8 +1038,9 @@ export function createSportsComplexReplica({ createScooter }) {
   for (const pz of [g2CZ - 10, g2CZ + 10]) {
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), coolFloodPoolMat);
     pool.rotation.x = -Math.PI / 2;
-    pool.position.set(g2CX, 0.088, pz);
+    pool.position.set(g2CX, 0.092, pz);
     pool.visible = false;
+    pool.userData.noBatch = true;
     group.add(pool);
     poolMeshes.push(pool);
   }
@@ -1041,18 +1066,27 @@ export function createSportsComplexReplica({ createScooter }) {
     { x: 32.0, z: -119.5 },
     { x: 37.7, z: -114.4 },
   ];
-  group.add(buildPromenadeRibbon(promenadePts, 3.4, 0.094, paverMat));
+  group.add(buildPromenadeRibbon(promenadePts, 3.4, 0.098, paverMat));
 
-  // Low seawall curb + thin rusted iron fence along Thane Creek edge (Video 2 00:08 — panoramic view!)
+  // Sealed seawall curb + twin rusted-steel rail fence connecting SE wall -> Creekside -> NE end!
   const seawallPts = [
-    { x: 138.2, z: 46.0 },
-    { x: 140.8, z: 12.0 },
-    { x: 141.5, z: -20.0 },
-    { x: 141.5, z: -56.0 },
-    { x: 141.5, z: -90.0 },
-    { x: 140.2, z: -112.0 },
+    { x: seJoin.x, z: seJoin.z },
+    { x: 140.2, z: 46.0 },
+    { x: 142.2, z: 12.0 },
+    { x: 142.5, z: -20.0 },
+    { x: 142.5, z: -56.0 },
+    { x: 142.5, z: -90.0 },
+    { x: 140.8, z: -112.0 },
   ];
-  for (let i = 0; i < seawallPts.length - 1; i++) {
+  for (let i = 0; i < seawallPts.length; i++) {
+    const p = seawallPts[i];
+    // Square concrete corner/end piers for polished architectural join to the compound wall!
+    if (i === 0 || i === 1 || i === seawallPts.length - 1) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.4, 0.75), concreteMat);
+      pier.position.set(p.x, 0.7, p.z);
+      group.add(pier);
+    }
+    if (i >= seawallPts.length - 1) break;
     const a = seawallPts[i];
     const b = seawallPts[i + 1];
     const len = Math.hypot(b.x - a.x, b.z - a.z);
@@ -1069,6 +1103,16 @@ export function createSportsComplexReplica({ createScooter }) {
     railMid.position.set(mx, 0.85, mz);
     railMid.rotation.y = yaw;
     group.add(curb, railTop, railMid);
+    // Thin vertical steel balusters along the newly sealed corner bay for extra crisp look
+    if (i === 0) {
+      const posts = Math.max(2, Math.round(len / 2.8));
+      for (let k = 1; k < posts; k++) {
+        const t = k / posts;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.2, 0.07), rustSteelMat);
+        post.position.set(a.x + (b.x - a.x) * t, 0.6, a.z + (b.z - a.z) * t);
+        group.add(post);
+      }
+    }
     colliders.push({
       cx: mx,
       cz: mz,
@@ -1136,12 +1180,49 @@ export function createSportsComplexReplica({ createScooter }) {
       }
     }
 
-    // Subtle warm promenade bollard lamp on every 3rd arch
+    // Subtle warm promenade lantern globe & dim amber floor pool every 3rd arch
     if (idx % 3 === 0) {
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), bollardLampMat);
       lamp.position.set(centerX - hw + 0.12, 2.86, z);
       group.add(lamp);
+
+      const pPool = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 13.5), warmPathPoolMat);
+      pPool.rotation.x = -Math.PI / 2;
+      pPool.position.set(centerX - 0.4, 0.118, z);
+      pPool.visible = false;
+      pPool.userData.noBatch = true;
+      group.add(pPool);
+      poolMeshes.push(pPool);
     }
+  }
+
+  // Dim warm pathway bollard lamps along the curved north jungle path so Night stays navigable yet moody!
+  const jungleBollardPts = [
+    [136.0, -112.0],
+    [131.5, -132.5],
+    [118.0, -146.5],
+    [96.0, -150.5],
+    [70.0, -150.5],
+    [46.0, -145.5],
+    [32.0, -131.0],
+  ];
+  const bPostGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.92, 6);
+  const bCapGeo = new THREE.CylinderGeometry(0.11, 0.1, 0.22, 8);
+  const bPoolGeo = new THREE.PlaneGeometry(12.5, 12.5);
+  for (const [bx, bz] of jungleBollardPts) {
+    const bPost = new THREE.Mesh(bPostGeo, darkSteelMat);
+    bPost.position.set(bx - 1.9, 0.46, bz);
+    const bBulb = new THREE.Mesh(bCapGeo, bollardLampMat);
+    bBulb.position.set(bx - 1.9, 1.0, bz);
+    group.add(bPost, bBulb);
+
+    const bPool = new THREE.Mesh(bPoolGeo, warmPathPoolMat);
+    bPool.rotation.x = -Math.PI / 2;
+    bPool.position.set(bx, 0.118, bz);
+    bPool.visible = false;
+    bPool.userData.noBatch = true;
+    group.add(bPool);
+    poolMeshes.push(bPool);
   }
 
   // Slender creek-side CCTV pole matching Video 2 00:08!
@@ -1168,10 +1249,10 @@ export function createSportsComplexReplica({ createScooter }) {
   // =========================================================================
   // 6. TREES / JUNGLE-LIKE GROVE (North of Polytechnic — Video 1!)
   // =========================================================================
-  const jungleGround = new THREE.Mesh(new THREE.BoxGeometry(68, 0.04, 42), [
+  const jungleGround = new THREE.Mesh(new THREE.BoxGeometry(68, 0.02, 42), [
     jungleFloorMat, jungleFloorMat, jungleFloorMat, jungleFloorMat, jungleFloorMat, jungleFloorMat,
   ]);
-  jungleGround.position.set(78, 0.052, -124.5); // x: 44..112, z: -145.5..-103.5
+  jungleGround.position.set(78, 0.044, -124.5); // top = 0.054 (+10mm above terraceMesh)
   jungleGround.receiveShadow = true;
   group.add(jungleGround);
 
@@ -1241,9 +1322,10 @@ export function createSportsComplexReplica({ createScooter }) {
     const nf = Math.max(0, Math.min(1.4, nightFactor));
     floodHeadMat.emissiveIntensity = nf > 0.1 ? 0.55 + nf * 2.5 : 0.12;
     coolFloodPoolMat.opacity = Math.min(0.75, 0.18 + nf * 0.52);
-    bollardLampMat.emissiveIntensity = nf > 0.1 ? 0.5 + nf * 1.9 : 0.12;
+    bollardLampMat.emissiveIntensity = nf > 0.1 ? 0.65 + nf * 1.45 : 0.12;
+    warmPathPoolMat.opacity = Math.min(0.46, 0.08 + nf * 0.3);
     for (const pool of poolMeshes) {
-      pool.visible = nf > 0.14;
+      pool.visible = nf > 0.12;
     }
   }
   updateLighting(0);

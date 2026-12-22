@@ -2996,6 +2996,7 @@ function placeHeroLandmarksAndBoundary(axis, gate2Record) {
   // with the open panoramic low seawall curb + pergola railing in sportsComplexReplica.js!
   const eastNorthSeg = eastShorePts.filter((p) => p.z <= -114);
   const eastSouthSeg = eastShorePts.filter((p) => p.z >= 48);
+  eastSouthAnchorPt = eastSouthSeg[0] || null;
   buildCompoundWallChain(
     [northEndPt, { x: 143.6, z: -130 }, { x: 141.6, z: -112 }],
     'East Thane Creek North'
@@ -3825,7 +3826,11 @@ async function loadCampus() {
   scene.add(allRoofsGroup);
 
   // Build expanded G-1 Turf Arena, Open Ground, G-2 Turf Arena, Creeper Pergola Promenade & Jungle Grove
-  sportsComplexSystem = createSportsComplexReplica({ createScooter });
+  sportsComplexSystem = createSportsComplexReplica({
+    createScooter,
+    eastSouthAnchor: eastSouthAnchorPt,
+  });
+  batchGroupMeshes(sportsComplexSystem.group, { forceNoCastShadow: isMobileDevice });
   scene.add(sportsComplexSystem.group);
   registerGroupBoxColliders(sportsComplexSystem.group, sportsComplexSystem.colliders);
   sanctuaryPoolMeshes.push(...sportsComplexSystem.poolMeshes);
@@ -3907,9 +3912,11 @@ async function loadCampus() {
     lampPoolMat,
     brimsHeight: (BUILDING_OVERRIDES['way/352965428']?.floors || 4) * FLOOR_HEIGHT,
   });
-  scene.add(polyCourtyardSystem.group);
+  polyCourtyardSystem.group.userData.noCameraCollide = true;
   registerGroupBoxColliders(polyCourtyardSystem.group, polyCourtyardSystem.colliders);
   registerGroupBoxColliders(polyCourtyardSystem.courtRoot, polyCourtyardSystem.courtColliders);
+  batchGroupMeshes(polyCourtyardSystem.group, { forceNoCastShadow: isMobileDevice });
+  scene.add(polyCourtyardSystem.group);
   sanctuaryPoolMeshes.push(...polyCourtyardSystem.poolMeshes);
   applyTimeOfDay(timeIndex, true);
   buildDynamicPointLightPool();
@@ -4018,6 +4025,7 @@ let gate2System = null;
 let gate1GardenSystem = null;
 let polyCourtyardSystem = null;
 let sportsComplexSystem = null;
+let eastSouthAnchorPt = null;
 let stationerySystem = null;
 let hasCoffee = false;
 let currentHeldItemId = '';
@@ -5889,7 +5897,7 @@ function buildCameraOccluders() {
     if (!obj.isMesh || obj.isInstancedMesh || obj.isSprite) return;
     let p = obj;
     while (p && p !== scene) {
-      if (skipSet.has(p) || p.userData?.noBatch) return;
+      if (skipSet.has(p) || p.userData?.noBatch || p.userData?.noCameraCollide) return;
       p = p.parent;
     }
     if (!isOpaqueCameraOccluderMat(obj.material)) return;
@@ -6508,6 +6516,13 @@ if (DEBUG_MODE) {
   window.__vpmGetGates = () => ({
     g1: teleportPoints.gate1 || null,
     g2: gate2System?.group ? { x: gate2System.group.position.x, z: gate2System.group.position.z, rotY: gate2System.group.rotation.y, L: gate2System.tunnelLength } : null,
+  });
+  window.__vpmRenderStats = () => ({
+    calls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    occluders: cameraOccluders.length,
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
   });
 }
 

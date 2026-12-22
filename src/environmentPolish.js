@@ -206,8 +206,8 @@ export function createCreekHorizonPolish({ eastShorePts, eastNormal }) {
       const t = s / steps;
       const x = a.x + (b.x - a.x) * t;
       const z = a.z + (b.z - a.z) * t;
-      // Leave panoramic Thane Creek view open along the pergola promenade (-116 < z < 50)
-      if (z > -116 && z < 50) continue;
+      // Leave panoramic Thane Creek view open along the pergola promenade & SE bend (-116 < z < 80)
+      if (z > -116 && z < 80) continue;
       // Outside the compound wall right by water edge
       bankPoints.push({ x: x + eastNormal.x * (3.2 + rand() * 3.8), z: z + eastNormal.z * (3.2 + rand() * 3.8), s: 0.9 + rand() * 0.9 });
       if (rand() > 0.4) {
