@@ -56,6 +56,7 @@ import { createDeepRiverMaterial, buildShorelineEmbankment } from './riverWater.
 import { createGate1RightGarden } from './gardenPolish.js';
 import { createPolyCourtyardReplica } from './polyCourtyardReplica.js';
 import { createSportsComplexReplica } from './sportsComplexReplica.js';
+import { createTrailerCamera } from './utils/trailerCamera.js';
 import {
   getLocalCacheSummary,
   clearAllLocalAssets,
@@ -5594,6 +5595,49 @@ controlGuideToggleEl?.addEventListener('change', () => {
   applyControlGuideSetting();
 });
 
+// --- Cinematic Trailer Camera & Clean Screen (Hide ALL HUD) ---
+const TRAILER_HUD_SELECTORS = [
+  '#chatCornerBtn',
+  '#hud',
+  '#badge',
+  '#mpPanel',
+  '#mpChat',
+  '#floatingChatFeed',
+  '#inventoryBar',
+  '#boostBadge',
+  '#questHud',
+  '#miniRadar',
+  '#emoteBar',
+  '#photoModeBar',
+  '#controls',
+  '#mobileHudRestoreBtn',
+  '#mgHud',
+  '#mgBanner',
+  '#mgActionBtn',
+  '#coffeeToast',
+  '#seatHint',
+  '#mobileControls',
+];
+const hideAllHudToggleEl = document.getElementById('settingHideAllHud');
+renderer.domElement.parentElement?.setAttribute('data-trailer-keep', 'true');
+const trailerCam = createTrailerCamera(camera, {
+  hudSelectors: TRAILER_HUD_SELECTORS,
+  autoHideHudOnPlay: true,
+  onStart: () => {
+    clearMovementKeys();
+    controls.enabled = false;
+  },
+  onStop: () => {
+    controls.enabled = true;
+  },
+  onHudToggle: (hidden) => {
+    if (hideAllHudToggleEl) hideAllHudToggleEl.checked = hidden;
+  },
+});
+hideAllHudToggleEl?.addEventListener('change', () => {
+  trailerCam.setHudHidden(Boolean(hideAllHudToggleEl.checked));
+});
+
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
 });
@@ -6457,37 +6501,47 @@ function animate() {
     }
     keeper.userData.head.rotation.y = Math.sin(skyUniforms.time.value * 0.8 + 1.0) * 0.18;
   }
-  updateMouseLook(dt);
-  updatePlayer(dt);
-  playerMoonRim.position.set(player.position.x, player.position.y + 3.2, player.position.z + 1.8);
-  if (emoteTimer > 0) {
-    emoteTimer = Math.max(0, emoteTimer - dt);
-    if (activeEmote === 'wave') {
-      player.userData.rightArm.rotation.x = -2.35;
-      player.userData.rightArm.rotation.z = Math.sin(emoteTimer * 12) * 0.35;
-    } else if (activeEmote === 'cheer') {
-      player.userData.leftArm.rotation.x = -2.6;
-      player.userData.rightArm.rotation.x = -2.6;
-    } else if (activeEmote === 'sip') {
-      player.userData.rightArm.rotation.x = -1.45 * Math.sin((emoteTimer / 2.2) * Math.PI);
+  if (trailerCam.isActive()) {
+    trailerCam.update(dt);
+  } else {
+    updateMouseLook(dt);
+    updatePlayer(dt);
+    playerMoonRim.position.set(player.position.x, player.position.y + 3.2, player.position.z + 1.8);
+    if (emoteTimer > 0) {
+      emoteTimer = Math.max(0, emoteTimer - dt);
+      if (activeEmote === 'wave') {
+        player.userData.rightArm.rotation.x = -2.35;
+        player.userData.rightArm.rotation.z = Math.sin(emoteTimer * 12) * 0.35;
+      } else if (activeEmote === 'cheer') {
+        player.userData.leftArm.rotation.x = -2.6;
+        player.userData.rightArm.rotation.x = -2.6;
+      } else if (activeEmote === 'sip') {
+        player.userData.rightArm.rotation.x = -1.45 * Math.sin((emoteTimer / 2.2) * Math.PI);
+      }
+      if (emoteTimer <= 0) {
+        player.userData.rightArm.rotation.z = 0;
+        activeEmote = '';
+      }
     }
-    if (emoteTimer <= 0) {
-      player.userData.rightArm.rotation.z = 0;
-      activeEmote = '';
-    }
+    updateCoffeeSteam(dt);
+    updateWorldWaypoint(skyUniforms.time.value);
+    updateThrownProps(dt);
   }
-  updateCoffeeSteam(dt);
-  updateWorldWaypoint(skyUniforms.time.value);
-  updateThrownProps(dt);
   multiplayer.update(dt);
   miniGames.update(dt);
-  minimap.update();
-  updateCameraForStructure();
-  updateInteriorVisibility();
-  lightPoolTimer += dt;
-  updateLightPool(false);
-  controls.update();
-  resolveCameraCollisions();
+  if (!trailerCam.isHudHidden()) minimap.update();
+  if (!trailerCam.isActive()) {
+    updateCameraForStructure();
+    updateInteriorVisibility();
+    lightPoolTimer += dt;
+    updateLightPool(false);
+    controls.update();
+    resolveCameraCollisions();
+  } else {
+    updateInteriorVisibility();
+    lightPoolTimer += dt;
+    updateLightPool(false);
+  }
   if (activeGraphics.bloomEnabled) {
     const composer = ensureBloomPipeline();
     if (composer) {
