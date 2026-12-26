@@ -810,6 +810,7 @@ const ArchitecturalUVGenerator = {
 // --- Spatial Stores ---
 const buildingColliders = [];
 const clickableBuildings = [];
+const buildingLabelSprites = [];
 const buildingFootprints = []; // { id, name, outer, minX, maxX, minZ, maxZ, cx, cz, diag }
 let brimsGroundSplitFootprints = null;
 const interiorFloorAreas = [];
@@ -3714,6 +3715,7 @@ async function loadCampus() {
         const label = createLabelSprite(displayName);
         label.position.set(center.x, height + 5.5, center.z);
         scene.add(label);
+        buildingLabelSprites.push(label);
       }
     }
   }
@@ -3736,6 +3738,7 @@ async function loadCampus() {
     const label = createLabelSprite(meta.name);
     label.position.set(meta.center.x, labelY, meta.center.z);
     scene.add(label);
+    buildingLabelSprites.push(label);
   };
 
   registerBistroClickable(
@@ -3811,6 +3814,7 @@ async function loadCampus() {
         bestShopEdge.mz + bestShopEdge.nz * 1.8
       );
       scene.add(shopLabel);
+      buildingLabelSprites.push(shopLabel);
       landmarkClearZones.push({
         x: stationerySystem.interactPos.x,
         z: stationerySystem.interactPos.z,
@@ -3871,6 +3875,7 @@ async function loadCampus() {
     });
   }
 
+  landmarkClearZones.push({ x: 20, z: -5, r: 8 });
   populateEnvironment();
   // Add soft warm sanctuary ground spill pools at Gate 1, Cafe, Canteen & Stationery
   const sanctuarySpots = [];
@@ -4675,12 +4680,14 @@ const minimap = createMinimapSystem({
 const photoMode = createPhotoMode({ camera, renderer, audio, onToast: showCoffeeToast });
 photoMode.bindCapture(() => {
   if (activeGraphics.bloomEnabled) {
+    skyMesh.position.copy(camera.position);
     const composer = ensureBloomPipeline();
     if (composer) {
       composer.render();
       return;
     }
   }
+  skyMesh.position.copy(camera.position);
   renderer.render(scene, camera);
 });
 
@@ -5621,6 +5628,7 @@ const TRAILER_HUD_SELECTORS = [
 const hideAllHudToggleEl = document.getElementById('settingHideAllHud');
 renderer.domElement.parentElement?.setAttribute('data-trailer-keep', 'true');
 const trailerCam = createTrailerCamera(camera, {
+  scene,
   hudSelectors: TRAILER_HUD_SELECTORS,
   autoHideHudOnPlay: true,
   onStart: () => {
@@ -5632,6 +5640,7 @@ const trailerCam = createTrailerCamera(camera, {
   },
   onHudToggle: (hidden) => {
     if (hideAllHudToggleEl) hideAllHudToggleEl.checked = hidden;
+    for (const label of buildingLabelSprites) label.visible = !hidden;
   },
 });
 hideAllHudToggleEl?.addEventListener('change', () => {
@@ -6543,12 +6552,14 @@ function animate() {
     updateLightPool(false);
   }
   if (activeGraphics.bloomEnabled) {
+    skyMesh.position.copy(camera.position);
     const composer = ensureBloomPipeline();
     if (composer) {
       composer.render();
       return;
     }
   }
+  skyMesh.position.copy(camera.position);
   renderer.render(scene, camera);
 }
 
@@ -6578,6 +6589,22 @@ if (DEBUG_MODE) {
     geometries: renderer.info.memory.geometries,
     textures: renderer.info.memory.textures,
   });
+  window.__vpmGetAllSpots = () => ({
+    teleportPoints,
+    gate2: gate2System?.group ? { x: gate2System.group.position.x, z: gate2System.group.position.z, rotY: gate2System.group.rotation.y, L: gate2System.tunnelLength } : null,
+    stationeryPos: stationerySystem?.group ? { x: stationerySystem.group.position.x, z: stationerySystem.group.position.z, rotY: stationerySystem.group.rotation.y } : null,
+    gardenPos: gate1GardenSystem?.group?.children?.[0] ? { x: gate1GardenSystem.group.children[0].position.x, z: gate1GardenSystem.group.children[0].position.z, rotY: gate1GardenSystem.group.children[0].rotation.y } : null,
+    cafePos: bistroSystem?.cafe?.group ? { x: bistroSystem.cafe.group.position.x, z: bistroSystem.cafe.group.position.z, rotY: bistroSystem.cafe.group.rotation.y } : null,
+    canteenPos: bistroSystem?.canteen?.group ? { x: bistroSystem.canteen.group.position.x, z: bistroSystem.canteen.group.position.z, rotY: bistroSystem.canteen.group.rotation.y } : null,
+    shotCount: trailerCam.getShots().length,
+  });
+  window.__vpmTrailerShotAt = (idx, rawT) => {
+    const name = trailerCam.previewAt(idx, rawT);
+    skyMesh.position.copy(camera.position);
+    renderer.render(scene, camera);
+    return { name, pos: camera.position.toArray().map((v) => Math.round(v * 100) / 100) };
+  };
+  window.__vpmTrailerStop = () => trailerCam.stop(true);
 }
 
 window.__VPM_CAMPUS_READY = true;

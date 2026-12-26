@@ -600,7 +600,7 @@ function createCampusCafe({ createAvatar, lowPower = false }) {
     roughness: 0.4,
   });
   const sign = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.15, 0.16), signMat);
-  sign.position.set(0, floorY + 4.1, -D / 2 - 0.3);
+  sign.position.set(0, floorY + 3.92, -D / 2 - 0.92);
   group.add(sign);
 
   // Outdoor timber pergola & festoon lights
