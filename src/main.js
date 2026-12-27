@@ -795,6 +795,217 @@ let lampConeInst = null;
 const sanctuaryPoolMeshes = [];
 const playerMoonRim = new THREE.PointLight(0x8ab4ff, 0, 7.5, 1.6);
 scene.add(playerMoonRim);
+
+// --- Multiplayer Pooled Torch Lighting (Real PBR SpotLights blend cleanly with streetlamps!) ---
+function createTorchConeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0.0, 'rgba(255, 245, 214, 0.52)');
+  g.addColorStop(0.35, 'rgba(255, 232, 185, 0.22)');
+  g.addColorStop(0.8, 'rgba(255, 224, 170, 0.05)');
+  g.addColorStop(1.0, 'rgba(255, 220, 160, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const torchBeamConeMat = new THREE.MeshBasicMaterial({
+  map: createTorchConeTexture(),
+  color: 0xfff1cf,
+  transparent: true,
+  opacity: 0.0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+const torchPoolMat = new THREE.MeshBasicMaterial({
+  map: lampPoolTex,
+  color: new THREE.Color(0xfff1d4),
+  transparent: true,
+  opacity: 0.0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+const MAX_TORCH_LIGHTS = isMobileDevice ? 2 : 4;
+const torchPoolSlots = [];
+for (let i = 0; i < MAX_TORCH_LIGHTS; i++) {
+  const spot = new THREE.SpotLight(0xfff0d2, 0, 32, Math.PI / 4.2, 0.78, 1.45);
+  spot.castShadow = false;
+  scene.add(spot);
+  scene.add(spot.target);
+  const groundPool = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 13.5), torchPoolMat);
+  groundPool.rotation.x = -Math.PI / 2;
+  groundPool.visible = false;
+  scene.add(groundPool);
+  torchPoolSlots.push({ spot, groundPool });
+}
+const torchHoldersScratch = [];
+const torchCamDirScratch = new THREE.Vector3();
+const torchRayOrigin = new THREE.Vector3();
+const torchRayDir = new THREE.Vector3();
+let smoothTorchYaw = 0;
+let smoothTorchPitch = -0.14;
+let torchAimInitialized = false;
+
+function updateTorchLighting(dt, nightFactor, rainIntensity = 0) {
+  const darkBoost = Math.max(nightFactor, rainIntensity * 0.45);
+  const spotPower = THREE.MathUtils.lerp(18, 96, darkBoost);
+  const coneOp = THREE.MathUtils.lerp(0.06, 0.34, darkBoost);
+  const poolBaseOp = THREE.MathUtils.lerp(0.04, 0.28, darkBoost);
+  torchBeamConeMat.opacity = coneOp;
+
+  torchHoldersScratch.length = 0;
+  if (currentHeldItemId === 'torch') {
+    // Aim torch smoothly where the player's mouse/camera is looking!
+    camera.getWorldDirection(torchCamDirScratch);
+    const camYaw = Math.atan2(torchCamDirScratch.x, torchCamDirScratch.z);
+    const targetPitch = THREE.MathUtils.clamp(
+      Math.asin(THREE.MathUtils.clamp(torchCamDirScratch.y, -0.85, 0.72)),
+      -0.58,
+      0.44
+    );
+
+    if (!torchAimInitialized) {
+      smoothTorchYaw = camYaw;
+      smoothTorchPitch = targetPitch;
+      torchAimInitialized = true;
+    } else {
+      let dYaw = camYaw - smoothTorchYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      const k = 1 - Math.exp(-14 * dt);
+      smoothTorchYaw += dYaw * k;
+      smoothTorchPitch = THREE.MathUtils.lerp(smoothTorchPitch, targetPitch, k);
+    }
+
+    // Rotate avatar body gently if the player sweeps the torch wide past shoulder comfort (~40°)
+    if (!paused && !modalOpen && !seatedAt && !freeCamMode) {
+      let bodyDiff = smoothTorchYaw - player.rotation.y;
+      while (bodyDiff > Math.PI) bodyDiff -= Math.PI * 2;
+      while (bodyDiff < -Math.PI) bodyDiff += Math.PI * 2;
+      if (!isLocalMoving && Math.abs(bodyDiff) > 0.65) {
+        const turnStep = (Math.abs(bodyDiff) - 0.65) * Math.sign(bodyDiff) * (1 - Math.exp(-10 * dt));
+        player.rotation.y += turnStep;
+        bodyDiff -= turnStep;
+      }
+      if (emoteTimer <= 0 && player.userData.rightArm) {
+        const arm = player.userData.rightArm;
+        arm.rotation.order = 'YXZ';
+        // Clamp local shoulder twist so arm never clips into torso
+        arm.rotation.y = THREE.MathUtils.clamp(bodyDiff, -0.95, 0.95);
+        // -PI/2 maps hanging arm (-Y) to horizontal forward (+Z); -pitch tilts up when pitch > 0
+        arm.rotation.x = -Math.PI / 2 - smoothTorchPitch;
+      }
+      const armWorldYaw = player.rotation.y + THREE.MathUtils.clamp(bodyDiff, -0.95, 0.95);
+      torchHoldersScratch.push({
+        avatar: player,
+        x: player.position.x,
+        y: player.position.y,
+        z: player.position.z,
+        yaw: armWorldYaw,
+        pitch: smoothTorchPitch,
+        distSq: 0,
+      });
+    } else {
+      if (emoteTimer <= 0 && player.userData.rightArm) {
+        const arm = player.userData.rightArm;
+        arm.rotation.order = 'YXZ';
+        arm.rotation.y = 0;
+        arm.rotation.x = -Math.PI / 2 + 0.14;
+      }
+      torchHoldersScratch.push({
+        avatar: player,
+        x: player.position.x,
+        y: player.position.y,
+        z: player.position.z,
+        yaw: player.rotation.y,
+        pitch: -0.14,
+        distSq: 0,
+      });
+    }
+  } else {
+    torchAimInitialized = false;
+    if (player.userData.rightArm && player.userData.rightArm.rotation.y !== 0 && emoteTimer <= 0) {
+      player.userData.rightArm.rotation.y = 0;
+    }
+  }
+
+  const remotes = multiplayer?.getRemotePlayers?.();
+  if (remotes) {
+    for (const rp of remotes.values()) {
+      if (rp.heldItem !== 'torch') continue;
+      if (rp.avatar?.userData?.rightArm) {
+        rp.avatar.userData.rightArm.rotation.order = 'YXZ';
+        rp.avatar.userData.rightArm.rotation.y = 0;
+        rp.avatar.userData.rightArm.rotation.x = -Math.PI / 2 + 0.14; // natural -8° forward carry
+      }
+      const dx = rp.avatar.position.x - player.position.x;
+      const dz = rp.avatar.position.z - player.position.z;
+      torchHoldersScratch.push({
+        avatar: rp.avatar,
+        x: rp.avatar.position.x,
+        y: rp.avatar.position.y,
+        z: rp.avatar.position.z,
+        yaw: rp.avatar.rotation.y,
+        pitch: -0.14,
+        distSq: dx * dx + dz * dz,
+      });
+    }
+  }
+  if (torchHoldersScratch.length > 1) {
+    torchHoldersScratch.sort((a, b) => a.distSq - b.distSq);
+  }
+
+  for (let i = 0; i < torchPoolSlots.length; i++) {
+    const slot = torchPoolSlots[i];
+    const h = torchHoldersScratch[i];
+    if (!h) {
+      slot.spot.intensity = 0;
+      slot.groundPool.visible = false;
+      continue;
+    }
+    const cosP = Math.cos(h.pitch);
+    const sinP = Math.sin(h.pitch);
+    const sinY = Math.sin(h.yaw);
+    const cosY = Math.cos(h.yaw);
+    torchRayDir.set(sinY * cosP, sinP, cosY * cosP);
+
+    // Exact world muzzle position slightly right & forward of torso
+    const rightX = cosY * 0.28;
+    const rightZ = -sinY * 0.28;
+    torchRayOrigin.set(
+      h.x + rightX + torchRayDir.x * 0.62,
+      h.y + 1.24 + torchRayDir.y * 0.62,
+      h.z + rightZ + torchRayDir.z * 0.62
+    );
+
+    slot.spot.position.copy(torchRayOrigin);
+    slot.spot.target.position.copy(torchRayOrigin).addScaledVector(torchRayDir, 10.0);
+    slot.spot.target.updateMatrixWorld();
+    slot.spot.intensity = spotPower;
+
+    // Place subtle ground illumination pool at exact ray-ground intersection (fades when shining upward!)
+    if (torchRayDir.y < -0.04) {
+      const groundY = h.y + 0.115;
+      const tHit = THREE.MathUtils.clamp((groundY - torchRayOrigin.y) / torchRayDir.y, 1.5, 16.0);
+      slot.groundPool.position.set(
+        torchRayOrigin.x + torchRayDir.x * tHit,
+        groundY,
+        torchRayOrigin.z + torchRayDir.z * tHit
+      );
+      const downFade = THREE.MathUtils.clamp((-torchRayDir.y - 0.04) * 3.8, 0, 1);
+      torchPoolMat.opacity = poolBaseOp * (0.45 + 0.55 * downFade);
+      slot.groundPool.visible = torchPoolMat.opacity > 0.015;
+    } else {
+      slot.groundPool.visible = false;
+    }
+  }
+}
 const foliageGroups = [];
 const sportsHaloMeshes = [];
 const campusLampLights = [];
@@ -5066,8 +5277,9 @@ const ITEM_DEFS = {
   sheets: { id: 'sheets', label: 'A2 Drawing Sheets', icon: '📐', color: 0xe2e8f0 },
   dairy: { id: 'dairy', label: 'Dairy Chocolate', icon: '🍫', color: 0x6d28d9 },
   wafer: { id: 'wafer', label: 'Wafer Chocolate', icon: '🍫', color: 0xdc2626 },
+  torch: { id: 'torch', label: 'Torch', icon: '🔦', color: 0xfef08a, permanent: true },
 };
-const SLOT_PLACEHOLDERS = ['☕', '🖨️', '📓', '📐', '🍫', '🍫'];
+const SLOT_PLACEHOLDERS = ['☕', '🖨️', '📓', '📐', '🍫', '🍫', '🔦'];
 const ITEM_SLOT_MAP = {
   coffee: 0,
   print: 1,
@@ -5075,8 +5287,17 @@ const ITEM_SLOT_MAP = {
   sheets: 3,
   dairy: 4,
   wafer: 5,
+  torch: 6,
 };
-const inventorySlots = [null, null, null, null, null, null];
+const inventorySlots = [
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  { ...ITEM_DEFS.torch, count: 1 },
+];
 let equippedSlotIndex = -1;
 let heldItemMesh = null;
 const thrownProps = [];
@@ -5267,6 +5488,10 @@ function consumeEquippedItem() {
   if (paused || modalOpen || freeCamMode || equippedSlotIndex < 0) return;
   const slot = inventorySlots[equippedSlotIndex];
   if (!slot) return;
+  if (slot.id === 'torch') {
+    toggleEquipSlot(equippedSlotIndex);
+    return;
+  }
   if (slot.id === 'coffee') {
     audio.playCoffee();
     sipTimer = 1.35;
@@ -5358,6 +5583,32 @@ function createHeldItemMesh(itemId) {
     roll.rotation.x = Math.PI / 2;
     band.rotation.x = Math.PI / 2;
     group.add(roll, band);
+  } else if (itemId === 'torch') {
+    // Sleek matte-black metallic handheld LED flashlight with bright lens + soft volumetric cone
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.036, 0.03, 0.24, 10),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.72 })
+    );
+    body.rotation.x = Math.PI / 2;
+    const head = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.056, 0.038, 0.085, 12),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.25, metalness: 0.85 })
+    );
+    head.rotation.x = Math.PI / 2;
+    head.position.z = 0.14;
+    const lens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.048, 12),
+      new THREE.MeshBasicMaterial({ color: 0xfff8dc })
+    );
+    lens.position.z = 0.186;
+    const beamCone = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 1.55, 8.8, 14, 1, true),
+      torchBeamConeMat
+    );
+    beamCone.rotation.x = -Math.PI / 2;
+    beamCone.position.z = 4.58;
+    group.userData.beamCone = beamCone;
+    group.add(body, head, lens, beamCone);
   } else {
     const stack = new THREE.Mesh(
       new THREE.BoxGeometry(0.21, 0.035, 0.28),
@@ -5392,6 +5643,9 @@ function syncEquippedHandMesh() {
     if (active.id === 'coffee') {
       mesh.position.set(0, -0.66, 0.14);
       mesh.rotation.x = Math.PI / 6;
+    } else if (active.id === 'torch') {
+      mesh.position.set(0, -0.6, 0.14);
+      mesh.rotation.x = Math.PI / 2; // exact collinear alignment with rightArm (-Y axis) so beam & light always match!
     } else {
       mesh.position.set(0, -0.62, 0.13);
       heldSnackMesh = mesh;
@@ -5410,6 +5664,7 @@ function renderInventoryUI() {
     'Drawing Sheets slot (Stationery Shop)',
     'Dairy Chocolate slot (Stationery Shop)',
     'Wafer Chocolate slot (Stationery Shop)',
+    'Torch (Permanent — press 7 to shine!)',
   ];
   for (let i = 0; i < invSlotEls.length; i++) {
     const el = invSlotEls[i];
@@ -5427,14 +5682,15 @@ function renderInventoryUI() {
   }
   const hasEquipped = equippedSlotIndex >= 0 && Boolean(inventorySlots[equippedSlotIndex]);
   const equippedItem = hasEquipped ? inventorySlots[equippedSlotIndex] : null;
-  const isConsumable = Boolean(equippedItem && ['coffee', 'dairy', 'wafer'].includes(equippedItem.id));
+  const isConsumable = Boolean(equippedItem && ['coffee', 'dairy', 'wafer', 'torch'].includes(equippedItem.id));
   if (invUseBtnEl) {
     invUseBtnEl.disabled = !isConsumable;
     invUseBtnEl.classList.toggle('active', isConsumable);
   }
   if (invThrowBtnEl) {
-    invThrowBtnEl.disabled = !hasEquipped;
-    invThrowBtnEl.classList.toggle('active', hasEquipped);
+    const canThrow = hasEquipped && !equippedItem.permanent;
+    invThrowBtnEl.disabled = !canThrow;
+    invThrowBtnEl.classList.toggle('active', canThrow);
   }
   syncBalanceBadges();
 }
@@ -5505,6 +5761,10 @@ function throwEquippedItem() {
   if (equippedSlotIndex < 0) return;
   const slot = inventorySlots[equippedSlotIndex];
   if (!slot) return;
+  if (slot.permanent) {
+    showCoffeeToast('🔦 Torch is permanent — tap slot 7 to turn it on/off!');
+    return;
+  }
 
   const thrownId = slot.id;
   const thrownLabel = slot.label;
@@ -5780,6 +6040,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && !e.repeat && !freeCamMode) handleCoffeeAction();
   if (e.code === 'KeyC' && !e.repeat && !freeCamMode) consumeEquippedItem();
   if (e.code === 'KeyG' && !e.repeat && !freeCamMode) throwEquippedItem();
+  if (e.code === 'Digit7' && !e.repeat) toggleEquipSlot(6);
   if (e.code === 'KeyZ' && !e.repeat && !freeCamMode) toggleEmoteBar();
   if (e.code === 'KeyN' && !e.repeat) {
     clearMovementKeys();
@@ -6871,6 +7132,7 @@ function animate() {
   }
   multiplayer.update(dt);
   miniGames.update(dt);
+  updateTorchLighting(dt, nightDarknessNow, weatherSystem?.getState().rainIntensity || 0);
   if (!trailerCam.isHudHidden()) minimap.update();
   if (!trailerCam.isActive()) {
     updateCameraForStructure();
@@ -6941,6 +7203,7 @@ if (DEBUG_MODE) {
       document.getElementById('mgFbStopBtn')?.click();
     }
   };
+  window.__vpmToggleTorch = () => toggleEquipSlot(6);
   window.__vpmGetLobbies = () => miniGames?.getLobbyZones?.() || [];
   window.__vpmGetWeather = () => weatherSystem?.getState() || null;
   window.__vpmTriggerLightning = (power = 1.25) =>

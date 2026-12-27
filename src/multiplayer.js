@@ -448,6 +448,9 @@ export function createMultiplayerManager({
     if (desired === 'coffee') {
       mesh.position.set(0, -0.66, 0.14);
       mesh.rotation.x = Math.PI / 6;
+    } else if (desired === 'torch') {
+      mesh.position.set(0, -0.6, 0.14);
+      mesh.rotation.x = Math.PI / 2; // exact collinear alignment with parent rightArm (-Y axis)!
     } else {
       mesh.position.set(0, -0.62, 0.13);
     }

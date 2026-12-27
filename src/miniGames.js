@@ -1215,15 +1215,21 @@ export function createMiniGamesManager({
       }
     }
     if (insideZoneId !== activeLobbyId) {
-      if (activeLobbyId === 'hs') sendPacket({ type: 'hs_leave' });
-      if (activeLobbyId === 'fb') sendPacket({ type: 'fb_leave' });
+      const anyBusy = hsState.phase !== 'idle' || fbState.phase !== 'idle' || Boolean(soloMode);
+      // Only leave the lobby on server while IDLE — never auto-leave when a match starts & hides the circle!
+      if (!anyBusy) {
+        if (activeLobbyId === 'hs') sendPacket({ type: 'hs_leave' });
+        if (activeLobbyId === 'fb') sendPacket({ type: 'fb_leave' });
+      }
       activeLobbyId = insideZoneId;
-      if (activeLobbyId === 'hs') {
-        sendPacket({ type: 'hs_join' });
-        audio?.playClick?.();
-      } else if (activeLobbyId === 'fb') {
-        sendPacket({ type: 'fb_join' });
-        audio?.playClick?.();
+      if (!anyBusy) {
+        if (activeLobbyId === 'hs') {
+          sendPacket({ type: 'hs_join' });
+          audio?.playClick?.();
+        } else if (activeLobbyId === 'fb') {
+          sendPacket({ type: 'fb_join' });
+          audio?.playClick?.();
+        }
       }
       lastLobbySignature = '';
     }

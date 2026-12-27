@@ -500,7 +500,7 @@ function sanitizeColor(raw, indexHint = 0) {
   return SHIRT_COLORS[indexHint % SHIRT_COLORS.length];
 }
 
-const VALID_HELD_ITEMS = new Set(['', 'coffee', 'print', 'notebook', 'sheets', 'dairy', 'wafer']);
+const VALID_HELD_ITEMS = new Set(['', 'coffee', 'print', 'notebook', 'sheets', 'dairy', 'wafer', 'torch']);
 const VALID_EMOTES = new Set(['wave', 'sit', 'cheer', 'sip']);
 
 function sanitizeHeldItem(raw) {
@@ -891,6 +891,10 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'fb_leave') {
+      if (football.phase !== 'idle' && !msg.force) {
+        leaveLobby(football, id);
+        return;
+      }
       football.players.delete(id);
       leaveLobby(football, id);
       broadcastFootballState();
@@ -982,6 +986,11 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'hs_leave') {
+      // Ignore accidental circle-exit packets emitted while an active round is running
+      if (hideSeek.phase !== 'idle' && !msg.force) {
+        leaveLobby(hideSeek, id);
+        return;
+      }
       hideSeek.participants.delete(id);
       hideSeek.seekerIds.delete(id);
       hideSeek.caughtIds.delete(id);
