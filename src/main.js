@@ -4014,6 +4014,19 @@ async function loadCampus() {
     registerGroupBoxColliders(courtyard.group, courtyard.colliders);
     computerLabSeats.push(...courtyard.seats);
     sanctuaryPoolMeshes.push(...courtyard.poolMeshes);
+
+    // Place the glowing Hide & Seek Lobby Circle right on the open courtyard spot marked in the user screenshot!
+    const cdx = teleportPoints.canteen.x - teleportPoints.cafe.x;
+    const cdz = teleportPoints.canteen.z - teleportPoints.cafe.z;
+    const cdist = Math.hypot(cdx, cdz) || 1;
+    const cux = cdx / cdist;
+    const cuz = cdz / cdist;
+    const cnx = -cuz;
+    const cnz = cux;
+    const cmx = (teleportPoints.cafe.x + teleportPoints.canteen.x) * 0.5;
+    const cmz = (teleportPoints.cafe.z + teleportPoints.canteen.z) * 0.5;
+    // Open concrete pocket clear of the central tree island, benches, and both shrub planters!
+    miniGames?.setLobbyPosition('hs', cmx + cux * 6.0 - cnx * 1.8, cmz + cuz * 6.0 - cnz * 1.8, 0.095);
   }
   polyCourtyardSystem = createPolyCourtyardReplica({
     createScooter,
@@ -4844,6 +4857,7 @@ const minimap = createMinimapSystem({
   getPlayerPose: () => ({ x: player.position.x, z: player.position.z, yaw: player.rotation.y }),
   getRemotePlayers: () => multiplayer.getRemotePlayers(),
   getQuestMarkers: () => quests.getActiveMarkers(),
+  getGameLobbies: () => miniGames?.getLobbyZones?.() || [],
   shouldHideOtherPlayers: () => Boolean(miniGames?.isHideSeekActive?.()),
   isMobile: isMobileDevice,
   onFastTravel: (pin) => {
@@ -5773,9 +5787,7 @@ window.addEventListener('keydown', (e) => {
     minimap.open();
   }
   if (e.code === 'KeyM' && !e.repeat) {
-    clearMovementKeys();
-    releasePointerWithoutPause();
-    miniGames.openModal();
+    showCoffeeToast('🎮 Walk into the glowing orange (Hide & Seek) or green (Football) lobby circle on the map!');
   }
   if (e.code === 'KeyV' && !e.repeat) toggleFreeCam();
   if (e.code === 'KeyT' && !e.repeat) cycleTimeOfDay();
@@ -6929,6 +6941,7 @@ if (DEBUG_MODE) {
       document.getElementById('mgFbStopBtn')?.click();
     }
   };
+  window.__vpmGetLobbies = () => miniGames?.getLobbyZones?.() || [];
   window.__vpmGetWeather = () => weatherSystem?.getState() || null;
   window.__vpmTriggerLightning = (power = 1.25) =>
     weatherSystem?.triggerLightning({ x: player.position.x, z: player.position.z }, power, 0.25);

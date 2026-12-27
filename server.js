@@ -70,6 +70,8 @@ const football = {
   roundEndsAt: 0,
   pauseUntil: 0,
   players: new Map(), // id -> 'blue' | 'red' | 'spec'
+  lobbyOrder: [], // ordered player ids in the Turf circle lobby
+  hostId: null, // first player inside lobby becomes host
   lastKickerId: null,
   kickGraceUntil: 0,
   penalty: {
@@ -92,6 +94,8 @@ const hideSeek = {
   phase: 'idle', // 'idle' | 'hiding' | 'seeking' | 'ended'
   phaseEndsAt: 0,
   participants: new Set(),
+  lobbyOrder: [], // ordered player ids in the Hide & Seek circle lobby
+  hostId: null, // first player inside lobby becomes host
   seekerIds: new Set(),
   caughtIds: new Set(),
   winner: null, // 'seekers' | 'hiders' | null
@@ -155,7 +159,23 @@ function pickPenaltyTurn() {
   football.penalty.shotClockEndsAt = Date.now() + 18000;
 }
 
+function syncLobbyHost(game) {
+  game.lobbyOrder = game.lobbyOrder.filter((pid) => players.has(pid));
+  game.hostId = game.lobbyOrder[0] || null;
+}
+
+function joinLobby(game, id) {
+  if (!game.lobbyOrder.includes(id)) game.lobbyOrder.push(id);
+  syncLobbyHost(game);
+}
+
+function leaveLobby(game, id) {
+  game.lobbyOrder = game.lobbyOrder.filter((pid) => pid !== id);
+  syncLobbyHost(game);
+}
+
 function buildFootballSnapshot() {
+  syncLobbyHost(football);
   const teams = {};
   for (const [id, team] of football.players.entries()) {
     if (players.has(id)) teams[id] = team;
@@ -164,6 +184,8 @@ function buildFootballSnapshot() {
     type: 'fb_state',
     phase: football.phase,
     mode: football.mode,
+    hostId: football.hostId,
+    lobbyIds: [...football.lobbyOrder],
     ball: {
       x: Number(football.ball.x.toFixed(2)),
       y: Number(football.ball.y.toFixed(2)),
@@ -409,10 +431,13 @@ function startFootballLoop() {
 }
 
 function buildHideSeekSnapshot() {
+  syncLobbyHost(hideSeek);
   return {
     type: 'hs_state',
     phase: hideSeek.phase,
     phaseEndsAt: hideSeek.phaseEndsAt,
+    hostId: hideSeek.hostId,
+    lobbyIds: [...hideSeek.lobbyOrder],
     participants: Array.from(hideSeek.participants).filter((id) => players.has(id)),
     seekerIds: Array.from(hideSeek.seekerIds).filter((id) => players.has(id)),
     caughtIds: Array.from(hideSeek.caughtIds).filter((id) => players.has(id)),
@@ -852,6 +877,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'fb_join') {
+      joinLobby(football, id);
       const requested = msg.team === 'blue' || msg.team === 'red' || msg.team === 'spec' ? msg.team : null;
       if (requested) {
         football.players.set(id, requested);
@@ -866,16 +892,28 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'fb_leave') {
       football.players.delete(id);
+      leaveLobby(football, id);
       broadcastFootballState();
       return;
     }
 
     if (msg.type === 'fb_start') {
+      syncLobbyHost(football);
+      if (football.hostId && football.hostId !== id) {
+        sendJson(ws, { type: 'fb_event', event: 'not_host', hostId: football.hostId });
+        return;
+      }
+      joinLobby(football, id);
       if (!football.players.has(id)) {
         const bCount = getTeamIds('blue').length;
         const rCount = getTeamIds('red').length;
         football.players.set(id, bCount <= rCount ? 'blue' : 'red');
       }
+      // Evenly balance all players currently waiting inside the Turf lobby circle
+      const lobbyIds = football.lobbyOrder.filter((pid) => players.has(pid));
+      lobbyIds.forEach((pid, idx) => {
+        football.players.set(pid, idx % 2 === 0 ? 'blue' : 'red');
+      });
       football.mode = msg.mode === 'penalty' ? 'penalty' : 'match';
       football.scoreBlue = 0;
       football.scoreRed = 0;
@@ -938,6 +976,7 @@ wss.on('connection', (ws) => {
     // --- Campus Hide & Seek Events ---
     if (msg.type === 'hs_join') {
       hideSeek.participants.add(id);
+      joinLobby(hideSeek, id);
       broadcastHideSeekState();
       return;
     }
@@ -946,14 +985,21 @@ wss.on('connection', (ws) => {
       hideSeek.participants.delete(id);
       hideSeek.seekerIds.delete(id);
       hideSeek.caughtIds.delete(id);
+      leaveLobby(hideSeek, id);
       checkHideSeekAllCaught();
       broadcastHideSeekState();
       return;
     }
 
     if (msg.type === 'hs_start') {
+      syncLobbyHost(hideSeek);
+      if (hideSeek.hostId && hideSeek.hostId !== id) {
+        sendJson(ws, { type: 'hs_event', event: 'not_host', hostId: hideSeek.hostId });
+        return;
+      }
       hideSeek.participants.add(id);
-      const activeIds = Array.from(hideSeek.participants).filter((pid) => players.has(pid));
+      joinLobby(hideSeek, id);
+      const activeIds = hideSeek.lobbyOrder.filter((pid) => players.has(pid));
       if (activeIds.length < 2) {
         sendJson(ws, { type: 'hs_event', event: 'need_players', count: activeIds.length });
         return;
@@ -1025,15 +1071,17 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     sockets.delete(id);
-    football.players.delete(id);
-    const wasInHs = hideSeek.participants.delete(id);
+    const wasInFb = football.players.delete(id) || football.lobbyOrder.includes(id);
+    leaveLobby(football, id);
+    const wasInHs = hideSeek.participants.delete(id) || hideSeek.lobbyOrder.includes(id);
     hideSeek.seekerIds.delete(id);
     hideSeek.caughtIds.delete(id);
+    leaveLobby(hideSeek, id);
     if (players.delete(id)) {
       broadcast({ type: 'player_left', id });
-      if (football.phase !== 'idle') broadcastFootballState();
-      if (wasInHs && hideSeek.phase !== 'idle') {
-        checkHideSeekAllCaught();
+      if (wasInFb) broadcastFootballState();
+      if (wasInHs) {
+        if (hideSeek.phase !== 'idle') checkHideSeekAllCaught();
         broadcastHideSeekState();
       }
     }

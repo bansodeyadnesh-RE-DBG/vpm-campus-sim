@@ -1513,6 +1513,80 @@
       #mgActionBtn.visible { display: inline-flex; align-items: center; gap: 6px; }
       #mgActionBtn.kick { border-color: #38bdf8; background: rgba(12, 74, 110, 0.94); }
       #mgActionBtn.catch { border-color: #f43f5e; background: rgba(159, 18, 57, 0.94); }
+      #mgStopActiveBtn {
+        margin-left: 6px;
+        padding: 4px 10px;
+        border: 1px solid rgba(248, 113, 113, 0.55);
+        border-radius: 999px;
+        background: rgba(127, 29, 29, 0.78);
+        color: #fecaca;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+      #mgLobbyCard {
+        position: fixed;
+        left: 50%;
+        bottom: 92px;
+        transform: translateX(-50%);
+        z-index: 26;
+        display: none;
+        flex-direction: column;
+        gap: 9px;
+        min-width: min(350px, calc(100vw - 24px));
+        max-width: min(440px, calc(100vw - 24px));
+        padding: 13px 15px;
+        border-radius: 16px;
+        background: rgba(11, 17, 30, 0.92);
+        border: 1.5px solid rgba(251, 146, 60, 0.72);
+        backdrop-filter: blur(12px);
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+        color: #f8fafc;
+      }
+      #mgLobbyCard.visible { display: flex; }
+      #mgLobbyCard.football { border-color: rgba(74, 222, 128, 0.72); }
+      .mg-lobby-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .mg-lobby-title { font-size: 14.5px; font-weight: 800; letter-spacing: 0.01em; }
+      .mg-lobby-sub { font-size: 12px; color: #cbd5e1; }
+      .mg-lobby-roster { display: flex; flex-wrap: wrap; gap: 5px; }
+      .mg-lobby-chip {
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: rgba(30, 41, 59, 0.92);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        font-size: 11px;
+        color: #e2e8f0;
+      }
+      .mg-lobby-chip.host { border-color: rgba(250, 204, 21, 0.7); color: #fef08a; }
+      .mg-lobby-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+      .mg-lobby-btn {
+        flex: 1 1 130px;
+        padding: 9px 11px;
+        border: 0;
+        border-radius: 10px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        color: #f8fafc;
+        background: rgba(51, 65, 85, 0.95);
+        transition: transform 0.12s ease, opacity 0.12s ease;
+      }
+      .mg-lobby-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .mg-lobby-btn:active:not(:disabled) { transform: scale(0.97); }
+      .mg-lobby-btn.primary { background: linear-gradient(135deg, #f97316, #ea580c); }
+      .mg-lobby-btn.green { background: linear-gradient(135deg, #22c55e, #15803d); }
+      .mg-lobby-btn.bot { background: linear-gradient(135deg, #0284c7, #0369a1); }
+      .mg-lobby-wait {
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: rgba(30, 41, 59, 0.72);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        color: #fde68a;
+        font-size: 12px;
+        text-align: center;
+      }
       #miniGamesModal {
         position: fixed;
         inset: 0;
@@ -2117,7 +2191,6 @@
       <kbd>G</kbd> Throw  · 
       <kbd>Z</kbd> Emotes  · 
       <kbd>N</kbd> Map  · 
-      <kbd>M</kbd> Games  · 
       <kbd>V</kbd> Photo Cam  · 
       <kbd>T</kbd> Time  · 
       <kbd>R</kbd> Rain  · 
@@ -2126,6 +2199,15 @@
     </div>
     <button id="mobileHudRestoreBtn" type="button" aria-label="Show game menu">☰ Menu</button>
     <div id="mgHud" aria-live="polite"></div>
+    <section id="mgLobbyCard" aria-live="polite" aria-hidden="true">
+      <div class="mg-lobby-head">
+        <div id="mgLobbyTitle" class="mg-lobby-title">Lobby</div>
+        <div id="mgLobbyCount" class="mg-lobby-sub">0 waiting</div>
+      </div>
+      <div id="mgLobbySub" class="mg-lobby-sub">Stand inside the glowing circle to join.</div>
+      <div id="mgLobbyRoster" class="mg-lobby-roster"></div>
+      <div id="mgLobbyActions" class="mg-lobby-actions"></div>
+    </section>
     <div id="mgBanner" aria-live="assertive"></div>
     <div id="hsBlindfold" aria-hidden="true">
       <h2>🕵️ You are the Seeker!</h2>
@@ -2141,7 +2223,6 @@
       </div>
       <div id="mobileQuickBar">
         <button id="mobileMapBtn" class="mobile-pill-btn" type="button">🗺 Map</button>
-        <button id="mobileGamesBtn" class="mobile-pill-btn" type="button">🎮 Games</button>
         <button id="mobileEmoteBtn" class="mobile-pill-btn" type="button">😊 Emote</button>
         <button id="mobileTimeBtn" class="mobile-pill-btn" type="button">Time</button>
         <button id="mobileCamBtn" class="mobile-pill-btn" type="button">Photo Cam</button>
@@ -2166,7 +2247,6 @@
         <p>Tune graphics or customize your avatar.</p>
         <div class="pause-actions">
           <button id="resumeButton" type="button">Resume</button>
-          <button id="pauseGamesBtn" type="button">🎮 Games</button>
           <button id="editAvatarButton" type="button">Edit Avatar</button>
         </div>
         <div class="gfx-panel" aria-label="Graphics settings">

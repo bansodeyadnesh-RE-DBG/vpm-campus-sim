@@ -128,6 +128,8 @@ export function createMiniGamesManager({
   let fbState = {
     phase: 'idle',
     mode: 'match',
+    hostId: null,
+    lobbyIds: [],
     ball: { x: 0, y: 0.36, z: 0, vx: 0, vz: 0 },
     scoreBlue: 0,
     scoreRed: 0,
@@ -138,11 +140,234 @@ export function createMiniGamesManager({
   let hsState = {
     phase: 'idle',
     phaseEndsAt: 0,
+    hostId: null,
+    lobbyIds: [],
     participants: [],
     seekerIds: [],
     caughtIds: [],
     winner: null,
   };
+
+  // --- Glowing 3D In-World Circle Lobbies ---
+  const lobbyCardEl = document.getElementById('mgLobbyCard');
+  const lobbyTitleEl = document.getElementById('mgLobbyTitle');
+  const lobbyCountEl = document.getElementById('mgLobbyCount');
+  const lobbySubEl = document.getElementById('mgLobbySub');
+  const lobbyRosterEl = document.getElementById('mgLobbyRoster');
+  const lobbyActionsEl = document.getElementById('mgLobbyActions');
+  let activeLobbyId = null; // 'hs' | 'fb' | null
+  let lastLobbySignature = '';
+  const lobbyZones = [
+    {
+      id: 'hs',
+      x: 41.2,
+      z: 105.0,
+      y: 0.092,
+      radius: 2.35,
+      colorHex: 0xf97316,
+      color: '#fb923c',
+      icon: '🕵️',
+      label: 'Hide & Seek Lobby',
+      shortLabel: 'HIDE & SEEK',
+    },
+    {
+      id: 'fb',
+      x: 73.5,
+      z: 17.0,
+      y: 0.092,
+      radius: 2.6,
+      colorHex: 0x22c55e,
+      color: '#4ade80',
+      icon: '⚽',
+      label: 'Turf Football Lobby',
+      shortLabel: 'TURF FOOTBALL',
+    },
+  ];
+  const lobbyVisuals = [];
+
+  function makeCurtainTexture(hex) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const col = new THREE.Color(hex);
+    const r = Math.round(col.r * 255);
+    const g = Math.round(col.g * 255);
+    const b = Math.round(col.b * 255);
+    const grad = ctx.createLinearGradient(0, 128, 0, 0);
+    grad.addColorStop(0.0, `rgba(${r},${g},${b},0.65)`);
+    grad.addColorStop(0.45, `rgba(${r},${g},${b},0.22)`);
+    grad.addColorStop(1.0, `rgba(${r},${g},${b},0.0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function makeLobbyBadgeTexture(icon, title, sub, color) {
+    const c = document.createElement('canvas');
+    c.width = 384;
+    c.height = 96;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 384, 96);
+    ctx.fillStyle = 'rgba(11, 17, 30, 0.86)';
+    ctx.beginPath();
+    ctx.roundRect(10, 10, 364, 76, 38);
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText(`${icon} ${title}`, 192, 42);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '600 18px system-ui, sans-serif';
+    ctx.fillText(sub, 192, 70);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  for (const lz of lobbyZones) {
+    const g = new THREE.Group();
+    g.position.set(lz.x, lz.y, lz.z);
+
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(lz.radius - 0.24, lz.radius + 0.08, 48),
+      new THREE.MeshBasicMaterial({
+        color: lz.colorHex,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+
+    const innerDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(lz.radius - 0.24, 48),
+      new THREE.MeshBasicMaterial({
+        color: lz.colorHex,
+        transparent: true,
+        opacity: 0.16,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    innerDisc.rotation.x = -Math.PI / 2;
+    innerDisc.position.y = -0.005;
+
+    const curtain = new THREE.Mesh(
+      new THREE.CylinderGeometry(lz.radius, lz.radius, 1.45, 40, 1, true),
+      new THREE.MeshBasicMaterial({
+        map: makeCurtainTexture(lz.colorHex),
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    curtain.position.y = 0.72;
+
+    const badgeTex = makeLobbyBadgeTexture(lz.icon, lz.shortLabel, 'Walk inside to join', lz.color);
+    const badge = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: badgeTex, transparent: true, depthWrite: false })
+    );
+    badge.position.set(0, 2.55, 0);
+    badge.scale.set(4.8, 1.2, 1);
+
+    g.add(outerRing, innerDisc, curtain, badge);
+    g.userData.noCameraCollide = true;
+    scene.add(g);
+    lobbyVisuals.push({ zone: lz, group: g, outerRing, innerDisc, curtain, badge });
+  }
+
+  function resolvePlayerName(pid) {
+    const selfId = getSelfId();
+    if (!pid || pid === selfId) return 'You';
+    const rp = getRemotePlayers?.()?.get?.(pid);
+    return rp?.name || 'Player';
+  }
+
+  function syncLobbyCardUI() {
+    if (!lobbyCardEl) return;
+    const isPlayingAny =
+      hsState.phase !== 'idle' || fbState.phase !== 'idle' || Boolean(soloMode);
+    if (!activeLobbyId || isPlayingAny) {
+      lobbyCardEl.classList.remove('visible', 'football');
+      lobbyCardEl.setAttribute('aria-hidden', 'true');
+      lastLobbySignature = '';
+      return;
+    }
+
+    const selfId = getSelfId();
+    const isHs = activeLobbyId === 'hs';
+    const st = isHs ? hsState : fbState;
+    const lobbyIds = Array.isArray(st.lobbyIds) && st.lobbyIds.length > 0
+      ? st.lobbyIds
+      : selfId ? [selfId] : [];
+    const effectiveHost = st.hostId || selfId || null;
+    const isHost = !effectiveHost || effectiveHost === selfId;
+    const hostName = resolvePlayerName(effectiveHost);
+    const count = lobbyIds.length;
+    const sig = `${activeLobbyId}|${effectiveHost}|${isHost}|${lobbyIds.join(',')}|${st.phase}`;
+    if (sig === lastLobbySignature) return;
+    lastLobbySignature = sig;
+
+    lobbyCardEl.classList.add('visible');
+    lobbyCardEl.classList.toggle('football', !isHs);
+    lobbyCardEl.setAttribute('aria-hidden', 'false');
+    if (lobbyTitleEl) lobbyTitleEl.textContent = isHs ? '🕵️ Hide & Seek Lobby' : '⚽ Turf Football Lobby';
+    if (lobbyCountEl) lobbyCountEl.textContent = `${count} in circle`;
+    if (lobbySubEl) {
+      lobbySubEl.textContent = isHost
+        ? '👑 You entered first (Host) — play vs AI bots or wait for players to join.'
+        : `Joined lobby — only host ${hostName} can start.`;
+    }
+    if (lobbyRosterEl) {
+      lobbyRosterEl.innerHTML = lobbyIds
+        .map((pid) => {
+          const name = resolvePlayerName(pid);
+          const crown = pid === effectiveHost ? '👑 ' : '';
+          return `<span class="mg-lobby-chip${pid === effectiveHost ? ' host' : ''}">${crown}${name}</span>`;
+        })
+        .join('');
+    }
+    if (lobbyActionsEl) {
+      if (isHost) {
+        if (isHs) {
+          lobbyActionsEl.innerHTML =
+            `<button id="lbHsStartBtn" class="mg-lobby-btn primary" type="button" ${count < 2 ? 'disabled' : ''}>▶ Start w/ Players (${count})</button>` +
+            `<button id="lbHsBotSeekBtn" class="mg-lobby-btn bot" type="button">🤖 Seek 3 AI Bots</button>` +
+            `<button id="lbHsBotHideBtn" class="mg-lobby-btn bot" type="button">🤖 Hide vs AI</button>`;
+          document.getElementById('lbHsStartBtn')?.addEventListener('click', () => {
+            sendPacket({ type: 'hs_start' });
+          });
+          document.getElementById('lbHsBotSeekBtn')?.addEventListener('click', startSoloAiHiders);
+          document.getElementById('lbHsBotHideBtn')?.addEventListener('click', startSoloAiSeeker);
+        } else {
+          lobbyActionsEl.innerHTML =
+            `<button id="lbFbMatchBtn" class="mg-lobby-btn green" type="button" ${count < 2 ? 'disabled' : ''}>⚽ Match (${count})</button>` +
+            `<button id="lbFbPenBtn" class="mg-lobby-btn green" type="button" ${count < 2 ? 'disabled' : ''}>🥅 Penalties (${count})</button>` +
+            `<button id="lbFbBotBtn" class="mg-lobby-btn bot" type="button">🤖 vs AI Keeper</button>`;
+          document.getElementById('lbFbMatchBtn')?.addEventListener('click', () => {
+            sendPacket({ type: 'fb_start', mode: 'match' });
+          });
+          document.getElementById('lbFbPenBtn')?.addEventListener('click', () => {
+            sendPacket({ type: 'fb_start', mode: 'penalty' });
+          });
+          document.getElementById('lbFbBotBtn')?.addEventListener('click', startSoloAiPenalty);
+        }
+      } else {
+        lobbyActionsEl.innerHTML = `<div class="mg-lobby-wait">Waiting for host <strong>${hostName}</strong> to start the match...</div>`;
+      }
+    }
+  }
 
   let modalOpen = false;
   let bannerTimer = null;
@@ -462,16 +687,20 @@ export function createMiniGamesManager({
         `<span>🥅 <strong>SOLO PENALTIES</strong></span>` +
         `<span class="mg-pill blue">GOALS ${soloState.goals}</span>` +
         `<span class="mg-pill red">SAVES ${soloState.saves}</span>` +
-        `<span class="mg-pill">R${soloState.round}/${soloState.maxRounds}</span>`;
+        `<span class="mg-pill">R${soloState.round}/${soloState.maxRounds}</span>` +
+        `<button id="mgStopActiveBtn" type="button">Leave</button>`;
+      document.getElementById('mgStopActiveBtn')?.addEventListener('click', stopSoloMode);
       return;
     }
     if (soloMode === 'ai_seeker' || soloMode === 'ai_hiders') {
       const remain = Math.max(0, (soloState.phaseEndsAt - Date.now()) / 1000);
       hudEl.classList.add('visible');
       hudEl.innerHTML =
-        soloMode === 'ai_seeker'
+        (soloMode === 'ai_seeker'
           ? `<span>🕵️ <strong>VS AI SEEKER</strong></span><span class="mg-pill amber">${soloState.phase === 'hiding' ? 'HIDE' : 'SURVIVE'} ${formatClock(remain)}</span>`
-          : `<span>🕵️ <strong>VS AI HIDERS</strong></span><span class="mg-pill green">${soloState.caughtCount}/${soloBots.length} CAUGHT</span><span class="mg-pill">${formatClock(remain)}</span>`;
+          : `<span>🕵️ <strong>VS AI HIDERS</strong></span><span class="mg-pill green">${soloState.caughtCount}/${soloBots.length} CAUGHT</span><span class="mg-pill">${formatClock(remain)}</span>`) +
+        `<button id="mgStopActiveBtn" type="button">Leave</button>`;
+      document.getElementById('mgStopActiveBtn')?.addEventListener('click', stopSoloMode);
       return;
     }
     const selfId = getSelfId();
@@ -685,6 +914,7 @@ export function createMiniGamesManager({
       syncPlayerRingsAndNametags();
       renderLobby();
       renderHud();
+      syncLobbyCardUI();
       return true;
     }
 
@@ -718,6 +948,7 @@ export function createMiniGamesManager({
       syncPlayerRingsAndNametags();
       renderLobby();
       renderHud();
+      syncLobbyCardUI();
       return true;
     }
 
@@ -962,6 +1193,42 @@ export function createMiniGamesManager({
     if (kickCooldown > 0) kickCooldown = Math.max(0, kickCooldown - dt);
     updateSoloModes(dt);
 
+    // Animate glowing 3D circle lobbies & auto-join / auto-leave detection
+    const lp = getLocalPlayer();
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.0045);
+    let insideZoneId = null;
+    for (const lv of lobbyVisuals) {
+      const st = lv.zone.id === 'hs' ? hsState : fbState;
+      const busy = st.phase !== 'idle' || Boolean(soloMode);
+      lv.group.visible = !busy;
+      if (busy) continue;
+      lv.outerRing.material.opacity = 0.65 + pulse * 0.32;
+      lv.innerDisc.material.opacity = 0.1 + pulse * 0.11;
+      lv.curtain.material.opacity = 0.48 + pulse * 0.28;
+      lv.badge.position.y = 2.48 + pulse * 0.18;
+      if (lp) {
+        const d = Math.hypot(lp.position.x - lv.zone.x, lp.position.z - lv.zone.z);
+        const thresh = activeLobbyId === lv.zone.id ? lv.zone.radius + 0.85 : lv.zone.radius + 0.18;
+        if (d <= thresh && Math.abs(lp.position.y) < 1.8) {
+          insideZoneId = lv.zone.id;
+        }
+      }
+    }
+    if (insideZoneId !== activeLobbyId) {
+      if (activeLobbyId === 'hs') sendPacket({ type: 'hs_leave' });
+      if (activeLobbyId === 'fb') sendPacket({ type: 'fb_leave' });
+      activeLobbyId = insideZoneId;
+      if (activeLobbyId === 'hs') {
+        sendPacket({ type: 'hs_join' });
+        audio?.playClick?.();
+      } else if (activeLobbyId === 'fb') {
+        sendPacket({ type: 'fb_join' });
+        audio?.playClick?.();
+      }
+      lastLobbySignature = '';
+    }
+    syncLobbyCardUI();
+
     // Smooth soccer ball interpolation & visual rolling spin
     if (ballMesh.visible) {
       const lerpAmt = 1 - Math.exp(-15 * dt);
@@ -1084,6 +1351,17 @@ export function createMiniGamesManager({
       pitchInfo = info;
       sendPacket({ type: 'fb_pitch', pitch: info });
     },
+    setLobbyPosition: (id, x, z, y = 0.092) => {
+      const zone = lobbyZones.find((l) => l.id === id);
+      const vis = lobbyVisuals.find((v) => v.zone.id === id);
+      if (zone) {
+        zone.x = x;
+        zone.z = z;
+        zone.y = y;
+      }
+      if (vis) vis.group.position.set(x, y, z);
+    },
+    getLobbyZones: () => lobbyZones,
     getBallPosition: () => (ballMesh.visible ? ballMesh.position : null),
     handleServerMessage,
     update,

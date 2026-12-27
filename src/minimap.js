@@ -10,6 +10,7 @@ export function createMinimapSystem({
   getPlayerPose,
   getRemotePlayers,
   getQuestMarkers,
+  getGameLobbies,
   shouldHideOtherPlayers,
   isMobile = false,
   onFastTravel,
@@ -694,6 +695,40 @@ export function createMinimapSystem({
       drawWaypointMarker(ctx, pTarget.mx, pTarget.my, waypoint.label, false);
     }
 
+    // Glowing mini-game circle lobbies on the expanded map
+    const lobbyPulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.005);
+    for (const lb of getGameLobbies?.() || []) {
+      const { mx, my } = worldToFullMap(lb.x, lb.z);
+      const col = lb.color || '#fb923c';
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(mx, my, 10 + lobbyPulse * 6, 0, Math.PI * 2);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.4 + lobbyPulse * 0.5;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath();
+      ctx.arc(mx, my, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+
+      ctx.globalAlpha = 1;
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(lb.icon || '🎮', mx, my + 4);
+      ctx.font = 'bold 9.5px system-ui, sans-serif';
+      ctx.fillStyle = '#fef3c7';
+      ctx.strokeStyle = 'rgba(2,6,23,0.92)';
+      ctx.lineWidth = 3;
+      const shortTag = lb.id === 'hs' ? 'Hide & Seek' : 'Football';
+      const labelY = lb.id === 'hs' ? my + 20 : my - 13;
+      ctx.strokeText(shortTag, mx, labelY);
+      ctx.fillText(shortTag, mx, labelY);
+      ctx.restore();
+    }
+
     // Online friends (hidden during Hide & Seek so seekers cannot cheat!)
     const hideOthers = Boolean(shouldHideOtherPlayers?.());
     const remotes = hideOthers ? null : getRemotePlayers?.();
@@ -802,6 +837,30 @@ export function createMinimapSystem({
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 1.1;
       ctx.stroke();
+    }
+
+    // Highlighted glowing mini-game lobby circles on corner radar
+    for (const lb of getGameLobbies?.() || []) {
+      const { rx, ry } = worldToRadar(lb.x, lb.z);
+      if (rx < -14 || rx > w + 14 || ry < -14 || ry > h + 14) continue;
+      const col = lb.color || '#fb923c';
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(rx, ry, 6.2 + pulse * 3.8, 0, Math.PI * 2);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.48 + pulse * 0.48;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5.2, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.42;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.font = 'bold 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(lb.icon || '🎮', rx, ry + 3);
+      ctx.restore();
     }
 
     const pSelf = worldToRadar(pose.x, pose.z);
