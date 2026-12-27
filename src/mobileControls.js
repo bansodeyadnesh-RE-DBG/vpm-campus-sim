@@ -6,6 +6,7 @@ export function createMobileControls({
   onShop,
   onCycleTime,
   onToggleFreeCam,
+  onToggleFirstPerson,
   onOpenSettings,
   onLookDelta,
   onPinchZoom,
@@ -20,6 +21,7 @@ export function createMobileControls({
   const shopBtnEl = document.getElementById('mobileShopBtn');
   const timeBtnEl = document.getElementById('mobileTimeBtn');
   const camBtnEl = document.getElementById('mobileCamBtn');
+  const fpBtnEl = document.getElementById('mobileFirstPersonBtn');
   const chatBtnEl = document.getElementById('mobileChatBtn');
   const chatCornerBtnEl = document.getElementById('chatCornerBtn');
   const chatCloseBtnEl = document.getElementById('mpChatCloseBtn');
@@ -193,6 +195,12 @@ export function createMobileControls({
     camBtnEl.classList.toggle('active', Boolean(isFree));
   });
 
+  fpBtnEl?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isFp = onToggleFirstPerson?.();
+    fpBtnEl.classList.toggle('active', Boolean(isFp));
+  });
+
   function setChatOpen(open) {
     chatPanelEl?.classList.toggle('chat-open', Boolean(open));
     chatBtnEl?.classList.toggle('active', Boolean(open));
@@ -274,6 +282,9 @@ export function createMobileControls({
     },
     setFreeCamActive: (active) => {
       camBtnEl.classList.toggle('active', Boolean(active));
+    },
+    setFirstPersonActive: (active) => {
+      fpBtnEl?.classList.toggle('active', Boolean(active));
     },
     setChatOpen,
     reset: () => {

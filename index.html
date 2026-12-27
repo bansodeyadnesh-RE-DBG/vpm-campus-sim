@@ -1114,6 +1114,24 @@
       body.touch-device #mobileControls { display: block; }
       body.touch-device #controls { display: none; }
       body.modal-open #mobileControls { display: none; }
+      #fpCrosshair {
+        display: none;
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        width: 6px;
+        height: 6px;
+        transform: translate(-50%, -50%);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.78);
+        border: 1.5px solid rgba(15, 23, 42, 0.65);
+        box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+        pointer-events: none;
+        z-index: 12;
+      }
+      body.first-person:not(.modal-open):not(.clean-hud) #fpCrosshair {
+        display: block;
+      }
 
       @media (hover: none) and (pointer: coarse), (max-width: 900px) {
         #mobileControls { display: block; }
@@ -2197,6 +2215,7 @@
       <kbd>Z</kbd> Emotes  · 
       <kbd>N</kbd> Map  · 
       <kbd>V</kbd> Photo Cam  · 
+      <kbd>P</kbd> 1st Person  · 
       <kbd>T</kbd> Time  · 
       <kbd>R</kbd> Rain  · 
       <kbd>H</kbd> UI  · 
@@ -2222,6 +2241,7 @@
     <button id="mgActionBtn" type="button"></button>
     <div id="coffeeToast" aria-live="polite"></div>
     <div id="seatHint" aria-live="polite"></div>
+    <div id="fpCrosshair" aria-hidden="true"></div>
     <div id="mobileControls" aria-label="Touch controls">
       <div id="mobileJoystick" role="application" aria-label="Movement joystick">
         <div id="mobileJoystickKnob"></div>
@@ -2231,6 +2251,7 @@
         <button id="mobileEmoteBtn" class="mobile-pill-btn" type="button">😊 Emote</button>
         <button id="mobileTimeBtn" class="mobile-pill-btn" type="button">Time</button>
         <button id="mobileCamBtn" class="mobile-pill-btn" type="button">Photo Cam</button>
+        <button id="mobileFirstPersonBtn" class="mobile-pill-btn" type="button">👁 1P</button>
         <button id="mobileChatBtn" class="mobile-pill-btn" type="button">Chat</button>
         <button id="mobileFullscreenBtn" class="mobile-pill-btn" type="button">⛶ Full</button>
         <button id="mobileHideHudBtn" class="mobile-pill-btn" type="button">Hide UI</button>
@@ -2337,6 +2358,10 @@
             <label class="gfx-check-row">
               <input id="settingControlGuide" type="checkbox" />
               <span>Control guide</span>
+            </label>
+            <label class="gfx-check-row">
+              <input id="settingFirstPerson" type="checkbox" />
+              <span>First-Person View (P)</span>
             </label>
             <label class="gfx-check-row">
               <input id="settingHideAllHud" type="checkbox" />

@@ -59,6 +59,7 @@ import { createMinimapSystem } from './minimap.js';
 import { createCampusPathfinder } from './pathfinding.js';
 import { createQuestManager } from './quests.js';
 import { createPhotoMode } from './photoMode.js';
+import { createFirstPersonHands } from './firstPersonHands.js';
 import { createCourtyardPlaza, createCreekHorizonPolish } from './environmentPolish.js';
 import { createDeepRiverMaterial, buildShorelineEmbankment } from './riverWater.js';
 import { createGate1RightGarden } from './gardenPolish.js';
@@ -199,6 +200,19 @@ let suppressPauseOnUnlock = false;
 let mobileControls = null;
 let pendingMouseDeltaX = 0;
 let pendingMouseDeltaY = 0;
+let firstPersonMode = false;
+let fpYaw = 0;
+let fpPitch = 0;
+let fpLookDeltaX = 0;
+let fpLookDeltaY = 0;
+let fpCamBob = { camY: 0, camRoll: 0, camPitch: 0 };
+const fpDirScratch = new THREE.Vector3();
+const fpRightScratch = new THREE.Vector3();
+const fpHands = createFirstPersonHands({
+  fov: camera.fov,
+  aspect: window.innerWidth / Math.max(1, window.innerHeight),
+});
+const fpToggleEl = document.getElementById('settingFirstPerson');
 const pauseMenuEl = document.getElementById('pauseMenu');
 const pauseStatusEl = document.getElementById('pauseStatus');
 const resumeButtonEl = document.getElementById('resumeButton');
@@ -324,7 +338,7 @@ renderer.domElement.addEventListener(
 
 document.addEventListener('pointerlockchange', () => {
   const isLocked = document.pointerLockElement === renderer.domElement;
-  controls.enabled = !isLocked;
+  controls.enabled = !isLocked && !firstPersonMode;
   document.body.classList.toggle('playing', isLocked);
   if (isLocked) {
     paused = false;
@@ -975,14 +989,23 @@ function updateTorchLighting(dt, nightFactor, rainIntensity = 0) {
     const cosY = Math.cos(h.yaw);
     torchRayDir.set(sinY * cosP, sinP, cosY * cosP);
 
-    // Exact world muzzle position slightly right & forward of torso
-    const rightX = cosY * 0.28;
-    const rightZ = -sinY * 0.28;
-    torchRayOrigin.set(
-      h.x + rightX + torchRayDir.x * 0.62,
-      h.y + 1.24 + torchRayDir.y * 0.62,
-      h.z + rightZ + torchRayDir.z * 0.62
-    );
+    // Exact world muzzle position slightly right & forward of torso (or camera-aligned in First-Person!)
+    const rightX = cosY * (firstPersonMode ? 0.2 : 0.28);
+    const rightZ = -sinY * (firstPersonMode ? 0.2 : 0.28);
+    if (firstPersonMode && i === 0 && h.avatar === player) {
+      const eyeY = h.y + (seatedAt ? 1.22 : 1.62) + fpCamBob.camY;
+      torchRayOrigin.set(
+        h.x + rightX + torchRayDir.x * 0.42,
+        eyeY - 0.14 + torchRayDir.y * 0.42,
+        h.z + rightZ + torchRayDir.z * 0.42
+      );
+    } else {
+      torchRayOrigin.set(
+        h.x + rightX + torchRayDir.x * 0.62,
+        h.y + 1.24 + torchRayDir.y * 0.62,
+        h.z + rightZ + torchRayDir.z * 0.62
+      );
+    }
 
     slot.spot.position.copy(torchRayOrigin);
     slot.spot.target.position.copy(torchRayOrigin).addScaledVector(torchRayDir, 10.0);
@@ -1379,6 +1402,7 @@ function resolveCollisions(pos, radius = 0.65) {
 // --- Walkable Expressive Campus Avatar (built in ./avatar.js) ---
 const player = createAvatar({ castShadow: !isMobileDevice });
 scene.add(player);
+fpHands.setAvatarConfig(player.userData.avatarConfig);
 
 // --- Geometry Helpers ---
 function getPolygons(geometry) {
@@ -5028,6 +5052,7 @@ const multiplayer = createMultiplayerManager({
   }),
   onLocalProfileChange: (profile) => {
     applyAvatarSeed(player, profile.name, profile.shirtColor, profile.gender, profile.avatarConfig);
+    fpHands.setAvatarConfig(player.userData.avatarConfig || profile.avatarConfig);
   },
   onTimeSync: (syncedIndex, immediate) => {
     const idx = ((syncedIndex % TIME_PRESETS.length) + TIME_PRESETS.length) % TIME_PRESETS.length;
@@ -5149,6 +5174,7 @@ editAvatarButtonEl.addEventListener('click', () => {
 });
 
 function adjustCameraDistance(scaleFactor) {
+  if (firstPersonMode) return;
   const offset = camera.position.clone().sub(controls.target);
   const distance = THREE.MathUtils.clamp(
     offset.length() * scaleFactor,
@@ -5181,10 +5207,64 @@ function cycleTimeOfDay() {
   multiplayer.sendTimeChange(timeIndex);
 }
 
+function setFirstPersonMode(enabled, { silent = false } = {}) {
+  const next = Boolean(enabled);
+  if (next === firstPersonMode) return firstPersonMode;
+  if (next) {
+    if (trailerCam.isActive()) trailerCam.stop(true);
+    if (freeCamMode) toggleFreeCam();
+    camera.getWorldDirection(fpDirScratch);
+    fpYaw = Math.atan2(fpDirScratch.x, fpDirScratch.z);
+    fpPitch = THREE.MathUtils.clamp(
+      Math.asin(THREE.MathUtils.clamp(fpDirScratch.y, -0.95, 0.95)),
+      -1.22,
+      1.22
+    );
+    firstPersonMode = true;
+    player.rotation.y = fpYaw;
+    player.visible = false;
+    controls.enabled = false;
+    camera.rotation.order = 'YXZ';
+    fpHands.setAvatarConfig(player.userData.avatarConfig);
+    fpHands.setHeldItem(currentHeldItemId, createHeldItemMesh);
+    if (!silent) showCoffeeToast('👁 First-Person ON — press P or tap 👁 1P to exit');
+  } else {
+    firstPersonMode = false;
+    player.visible = true;
+    camera.rotation.order = 'XYZ';
+    controls.enabled = document.pointerLockElement !== renderer.domElement;
+    const dist = Math.min(12, controls.maxDistance);
+    const eyeY = player.position.y + (seatedAt ? 1.2 : 1.6);
+    controls.target.set(player.position.x, eyeY, player.position.z);
+    camera.position.set(
+      player.position.x - Math.sin(fpYaw) * dist,
+      eyeY + Math.max(2.6, dist * 0.34),
+      player.position.z - Math.cos(fpYaw) * dist
+    );
+    controls.update();
+    if (!silent) showCoffeeToast('🎥 Third-Person View');
+  }
+  document.body.classList.toggle('first-person', firstPersonMode);
+  mobileControls?.setFirstPersonActive?.(firstPersonMode);
+  if (fpToggleEl) fpToggleEl.checked = firstPersonMode;
+  return firstPersonMode;
+}
+
+function toggleFirstPersonMode() {
+  return setFirstPersonMode(!firstPersonMode);
+}
+
+fpToggleEl?.addEventListener('change', () => {
+  setFirstPersonMode(Boolean(fpToggleEl.checked), { silent: false });
+});
+
 function toggleFreeCam() {
   if (!freeCamMode && miniGames?.isAnyGameActive?.()) {
     showCoffeeToast('📷 Free Cam is disabled during active mini-games!');
     return false;
+  }
+  if (!freeCamMode && firstPersonMode) {
+    setFirstPersonMode(false, { silent: true });
   }
   freeCamMode = !freeCamMode;
   controls.enablePan = freeCamMode;
@@ -5495,6 +5575,7 @@ function consumeEquippedItem() {
   if (slot.id === 'coffee') {
     audio.playCoffee();
     sipTimer = 1.35;
+    fpHands.triggerSwing(0.38);
     spawnCoffeeSteamBurst(6);
     grantSpeedBoost(1.22, 10, '☕ Warm sip! +22% energy boost for 10s');
     return;
@@ -5509,6 +5590,7 @@ function consumeEquippedItem() {
     syncEquippedHandMesh();
     renderInventoryUI();
     audio.playConsume();
+    fpHands.triggerSwing(0.34);
     grantSpeedBoost(1.4, 12, `🍫 Ate ${label}! +40% sprint boost for 12s!`);
     return;
   }
@@ -5653,6 +5735,7 @@ function syncEquippedHandMesh() {
     player.userData.rightArm.add(mesh);
     heldItemMesh = mesh;
   }
+  fpHands.setHeldItem(nextHeldId, createHeldItemMesh);
   if (heldChanged) multiplayer.syncNow();
 }
 
@@ -5792,6 +5875,7 @@ function throwEquippedItem() {
     yaw: player.rotation.y,
   });
   audio.playThrow();
+  fpHands.triggerSwing(0.32);
   sipTimer = 0.65;
   showCoffeeToast(`${thrownIcon} Threw ${thrownLabel}!`);
 }
@@ -5873,6 +5957,7 @@ shopItemsListEl?.addEventListener('click', (e) => {
 
 function handleCoffeeAction() {
   if (paused || modalOpen || freeCamMode) return;
+  fpHands.triggerSwing(0.28);
   if (miniGames?.tryAction()) return;
   if (isNearSubmissionDesk()) {
     openSubmissionModal();
@@ -5923,6 +6008,7 @@ mobileControls = createMobileControls({
   onShop: openStationeryShop,
   onCycleTime: cycleTimeOfDay,
   onToggleFreeCam: toggleFreeCam,
+  onToggleFirstPerson: toggleFirstPersonMode,
   onOpenSettings: pauseGame,
   onLookDelta: (dx, dy) => {
     pendingMouseDeltaX += dx;
@@ -6051,6 +6137,7 @@ window.addEventListener('keydown', (e) => {
     showCoffeeToast('🎮 Walk into the glowing orange (Hide & Seek) or green (Football) lobby circle on the map!');
   }
   if (e.code === 'KeyV' && !e.repeat) toggleFreeCam();
+  if (e.code === 'KeyP' && !e.repeat) toggleFirstPersonMode();
   if (e.code === 'KeyT' && !e.repeat) cycleTimeOfDay();
   if (e.code === 'KeyR' && !e.repeat && weatherSystem) {
     const ws = weatherSystem.getState();
@@ -6192,6 +6279,7 @@ window.addEventListener('pointerup', (e) => {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  fpHands.resize(window.innerWidth, window.innerHeight, camera.fov);
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (postPipeline) {
     postPipeline.setSize(window.innerWidth, window.innerHeight);
@@ -6289,10 +6377,12 @@ function updatePlayer(dt) {
     player.position.x += moveDir.x * speed * dt;
     player.position.z += moveDir.z * speed * dt;
 
-    const targetYaw = Math.atan2(moveDir.x, moveDir.z);
-    let diff = ((targetYaw - player.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
-    if (diff < -Math.PI) diff += Math.PI * 2;
-    player.rotation.y += diff * Math.min(1, dt * 12);
+    if (!firstPersonMode) {
+      const targetYaw = Math.atan2(moveDir.x, moveDir.z);
+      let diff = ((targetYaw - player.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      player.rotation.y += diff * Math.min(1, dt * 12);
+    }
 
     const animRate = speedLimit ? (isSprinting ? 7.5 : 5.5) : (isSprinting ? 14 : 9);
     walkCycle += dt * animRate;
@@ -6339,11 +6429,13 @@ function updatePlayer(dt) {
 
   resolveCollisions(player.position, 0.65);
 
-  const dx = player.position.x - prevX;
-  const dz = player.position.z - prevZ;
-  camera.position.x += dx;
-  camera.position.z += dz;
-  controls.target.set(player.position.x, player.position.y + 1.6, player.position.z);
+  if (!firstPersonMode) {
+    const dx = player.position.x - prevX;
+    const dz = player.position.z - prevZ;
+    camera.position.x += dx;
+    camera.position.z += dz;
+    controls.target.set(player.position.x, player.position.y + 1.6, player.position.z);
+  }
 
   setPosLabelCached(player.position.x, player.position.z);
   const nearBarista = isNearBarista();
@@ -6601,12 +6693,13 @@ function resolveCameraCollisions() {
 }
 
 function updateCameraForStructure() {
-  player.visible = true;
+  player.visible = !firstPersonMode || freeCamMode || trailerCam.isActive();
   const maxAllowed = miniGames?.getMaxCameraDistance?.() ?? 420;
   controls.minDistance = freeCamMode ? 2.5 : 1.5;
   controls.maxDistance = maxAllowed;
   controls.minPolarAngle = 0.08;
   controls.maxPolarAngle = 1.62;
+  if (firstPersonMode) return;
   // Clamp live camera distance immediately when a mini-game restricts zoom-out
   if (!freeCamMode && maxAllowed < 100) {
     camOffsetScratch.copy(camera.position).sub(controls.target);
@@ -6627,6 +6720,16 @@ function updateMouseLook(dt) {
   pendingMouseDeltaX -= deltaX;
   pendingMouseDeltaY -= deltaY;
   if (Math.abs(deltaX) + Math.abs(deltaY) < 0.001) return;
+
+  if (firstPersonMode) {
+    const fpSens = 0.0024;
+    fpYaw -= deltaX * fpSens;
+    fpPitch = THREE.MathUtils.clamp(fpPitch - deltaY * fpSens, -1.24, 1.24);
+    player.rotation.y = fpYaw;
+    fpLookDeltaX += deltaX;
+    fpLookDeltaY += deltaY;
+    return;
+  }
 
   camOffsetScratch.copy(camera.position).sub(controls.target);
   camSphericalScratch.setFromVector3(camOffsetScratch);
@@ -7132,30 +7235,75 @@ function animate() {
   }
   multiplayer.update(dt);
   miniGames.update(dt);
-  updateTorchLighting(dt, nightDarknessNow, weatherSystem?.getState().rainIntensity || 0);
   if (!trailerCam.isHudHidden()) minimap.update();
   if (!trailerCam.isActive()) {
     updateCameraForStructure();
     updateInteriorVisibility();
     lightPoolTimer += dt;
     updateLightPool(false);
-    controls.update();
-    resolveCameraCollisions();
+    if (firstPersonMode && !freeCamMode) {
+      const floorYNow = getInteriorFloorHeight(player.position.x, player.position.z, player.position.y);
+      const onGroundNow = player.position.y <= floorYNow + 0.05 && velocityY >= -0.2;
+      fpCamBob = fpHands.update(dt, {
+        isMoving: isLocalMoving,
+        isSprinting: isLocalSprinting,
+        isSeated: Boolean(seatedAt),
+        onGround: onGroundNow,
+        velocityY,
+        lookDeltaX: fpLookDeltaX,
+        lookDeltaY: fpLookDeltaY,
+        isMobile: isMobileDevice,
+      });
+      fpLookDeltaX = 0;
+      fpLookDeltaY = 0;
+      const eyeH = seatedAt ? 1.22 : 1.62;
+      camera.position.set(player.position.x, player.position.y + eyeH + fpCamBob.camY, player.position.z);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.set(
+        THREE.MathUtils.clamp(fpPitch + fpCamBob.camPitch, -1.28, 1.28),
+        fpYaw + Math.PI,
+        fpCamBob.camRoll
+      );
+      fpRightScratch.set(Math.sin(fpYaw), 0, Math.cos(fpYaw));
+      controls.target.set(
+        player.position.x + fpRightScratch.x * 5,
+        player.position.y + eyeH,
+        player.position.z + fpRightScratch.z * 5
+      );
+      fpHands.syncLighting({
+        sunColor: sun.color,
+        sunIntensity: sun.intensity,
+        sunWorldDir: currentTimeState.sunPos,
+        hemiSkyColor: hemiLight.color,
+        hemiGroundColor: hemiLight.groundColor,
+        hemiIntensity: hemiLight.intensity,
+        nightFactor: nightDarknessNow,
+        torchActive: currentHeldItemId === 'torch',
+        rainIntensity: weatherSystem?.getState().rainIntensity || 0,
+      });
+    } else {
+      controls.update();
+      resolveCameraCollisions();
+    }
   } else {
     updateInteriorVisibility();
     lightPoolTimer += dt;
     updateLightPool(false);
   }
+  const shouldRenderFpHands = firstPersonMode && !freeCamMode && !trailerCam.isActive();
+  updateTorchLighting(dt, nightDarknessNow, weatherSystem?.getState().rainIntensity || 0);
   if (activeGraphics.bloomEnabled) {
     skyMesh.position.copy(camera.position);
     const composer = ensureBloomPipeline();
     if (composer) {
       composer.render();
+      if (shouldRenderFpHands) fpHands.render(renderer);
       return;
     }
   }
   skyMesh.position.copy(camera.position);
   renderer.render(scene, camera);
+  if (shouldRenderFpHands) fpHands.render(renderer);
 }
 
 if (DEBUG_MODE) {
@@ -7204,6 +7352,22 @@ if (DEBUG_MODE) {
     }
   };
   window.__vpmToggleTorch = () => toggleEquipSlot(6);
+  window.__vpmSetFirstPerson = (on) => setFirstPersonMode(Boolean(on), { silent: true });
+  window.__vpmSetFpLook = (yaw, pitch) => {
+    fpYaw = yaw;
+    fpPitch = THREE.MathUtils.clamp(pitch, -1.24, 1.24);
+    player.rotation.y = fpYaw;
+  };
+  window.__vpmStepFp = (dt, opts) => fpHands.update(dt, opts);
+  window.__vpmGetFpState = () => ({
+    firstPersonMode,
+    fpYaw,
+    fpPitch,
+    held: currentHeldItemId,
+    playerVisible: player.visible,
+  });
+  window.__vpmAddTestItem = (itemId) => addInventoryItem(itemId);
+  window.__vpmTriggerSwing = () => fpHands.triggerSwing(0.36);
   window.__vpmGetLobbies = () => miniGames?.getLobbyZones?.() || [];
   window.__vpmGetWeather = () => weatherSystem?.getState() || null;
   window.__vpmTriggerLightning = (power = 1.25) =>
