@@ -701,3 +701,253 @@ export function createChalkboardMenuTexture(title, items) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+// =========================================================================
+// PAIRED PBR NORMAL & ROUGHNESS MAP GENERATORS (Cached via textureCache)
+// =========================================================================
+function buildNormalCanvasFromHeight(size, heightFn, strength = 2.0) {
+  const { canvas, ctx } = makeCanvas(size, size);
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      heights[y * size + x] = heightFn(x, y, size);
+    }
+  }
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) % size;
+    const yp = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+      const dx = (heights[y * size + xp] - heights[y * size + xm]) * strength;
+      const dy = (heights[yp * size + x] - heights[ym * size + x]) * strength;
+      const nx = -dx;
+      const ny = -dy;
+      const nz = 1.0;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((nx * inv * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+function pbrHash(x, y) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function makeNormalOrRoughTex(cacheKey, size, drawFn, repeatX = 1, repeatY = 1) {
+  const cachedImg = getHydratedTextureImage(cacheKey);
+  if (cachedImg) {
+    const t = configureTexture(new THREE.Texture(cachedImg), repeatX, repeatY, false);
+    t.needsUpdate = true;
+    return t;
+  }
+  const canvas = drawFn(size);
+  queueCanvasTextureForCache(cacheKey, canvas);
+  return finalizeTexture(canvas, repeatX, repeatY, false);
+}
+
+export function createRoadPBRMaps() {
+  const normalMap = makeNormalOrRoughTex('road_v3_nrm', 128, (s) =>
+    buildNormalCanvasFromHeight(
+      s,
+      (x, y) => {
+        // Gentle smoothed tarmac undulation (zero harsh pixel foil sparkle when wet!)
+        const u = (x / s) * Math.PI * 2;
+        const v = (y / s) * Math.PI * 2;
+        const broad = Math.sin(u * 2 + v) * 0.28 + Math.cos(u * 3 - v * 2) * 0.2;
+        const medium = Math.sin(u * 7 + Math.cos(v * 5)) * 0.14;
+        const grain = pbrHash(x >> 2, y >> 2) * 0.22;
+        return 0.5 + broad * 0.35 + medium * 0.3 + grain * 0.35;
+      },
+      0.55
+    )
+  );
+  normalMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  const roughnessMap = makeNormalOrRoughTex('road_v3_rgh', 128, (s) => {
+    const { canvas, ctx } = makeCanvas(s, s);
+    ctx.fillStyle = 'rgb(225,225,225)';
+    ctx.fillRect(0, 0, s, s);
+    const g = ctx.createLinearGradient(0, 0, 0, s);
+    g.addColorStop(0.0, 'rgb(240,240,240)');
+    g.addColorStop(0.28, 'rgb(190,190,190)');
+    g.addColorStop(0.45, 'rgb(218,218,218)');
+    g.addColorStop(0.72, 'rgb(190,190,190)');
+    g.addColorStop(1.0, 'rgb(240,240,240)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 400; i++) {
+      const v = 185 + ((i * 53) % 58);
+      ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
+      ctx.fillRect((i * 37) % s, (i * 71) % s, 4, 4);
+    }
+    return canvas;
+  });
+  roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
+  return { normalMap, roughnessMap };
+}
+
+export function createFootpathPBRMaps() {
+  const normalMap = makeNormalOrRoughTex('footpath_v2_nrm', 128, (s) =>
+    buildNormalCanvasFromHeight(
+      s,
+      (x, y) => {
+        if (y < 12 || y > s - 12) return 0.72 + pbrHash(x, y) * 0.14;
+        const rowH = (s - 24) / 8;
+        const colW = s / 4;
+        const ry = y - 12;
+        const r = Math.floor(ry / rowH);
+        const ly = ry % rowH;
+        const lx = (x + (r % 2) * (colW * 0.5)) % colW;
+        const mortar = lx < 2.2 || lx > colW - 2.2 || ly < 2.2 || ly > rowH - 2.2;
+        return mortar ? 0.15 : 0.78 + pbrHash(x, y) * 0.12;
+      },
+      2.8
+    )
+  );
+  normalMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  const roughnessMap = makeNormalOrRoughTex('footpath_v2_rgh', 128, (s) => {
+    const { canvas, ctx } = makeCanvas(s, s);
+    ctx.fillStyle = 'rgb(218,218,218)';
+    ctx.fillRect(0, 0, s, s);
+    const rowH = (s - 24) / 8;
+    const colW = s / 4;
+    for (let r = 0; r < 8; r++) {
+      const off = (r % 2) * (colW * 0.5);
+      for (let c = -1; c <= 4; c++) {
+        const v = 185 + ((r * 17 + c * 29 + 64) % 52);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(c * colW + off + 2, 12 + r * rowH + 2, colW - 4, rowH - 4);
+      }
+    }
+    return canvas;
+  });
+  roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
+  return { normalMap, roughnessMap };
+}
+
+export function createBoundaryWallPBRMaps() {
+  const normalMap = makeNormalOrRoughTex('boundaryWall_nrm', 128, (s) =>
+    buildNormalCanvasFromHeight(
+      s,
+      (x, y) => {
+        const groove = (y > 14 && y < 104 && (y % 18) < 2) ? -0.35 : 0;
+        return 0.5 + pbrHash(x >> 1, y >> 1) * 0.25 + pbrHash(x, y) * 0.15 + groove;
+      },
+      2.1
+    )
+  );
+  const roughnessMap = makeNormalOrRoughTex('boundaryWall_rgh', 128, (s) => {
+    const { canvas, ctx } = makeCanvas(s, s);
+    ctx.fillStyle = 'rgb(232,232,232)';
+    ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = 'rgb(205,205,205)';
+    ctx.fillRect(0, 102, s, 26); // plinth damp concrete sheen
+    return canvas;
+  });
+  return { normalMap, roughnessMap };
+}
+
+export function createGroundPBRMaps() {
+  const normalMap = makeNormalOrRoughTex(
+    'ground_v4_nrm',
+    128,
+    (s) =>
+      buildNormalCanvasFromHeight(
+        s,
+        (x, y) => {
+          const joint = x < 2 || y < 2 || Math.abs(x - s / 2) < 1.5 || Math.abs(y - s / 2) < 1.5;
+          return joint ? 0.18 : 0.72 + pbrHash(x, y) * 0.12;
+        },
+        1.8
+      ),
+    280,
+    280
+  );
+  const roughnessMap = makeNormalOrRoughTex(
+    'ground_v4_rgh',
+    128,
+    (s) => {
+      const { canvas, ctx } = makeCanvas(s, s);
+      ctx.fillStyle = 'rgb(228,228,228)';
+      ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 600; i++) {
+        const v = 205 + ((i * 31) % 42);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect((i * 47) % s, (i * 83) % s, 3, 3);
+      }
+      return canvas;
+    },
+    280,
+    280
+  );
+  return { normalMap, roughnessMap };
+}
+
+export function createTurfPBRMaps(rx = 0.04, ry = 0.04) {
+  const normalMap = makeNormalOrRoughTex(
+    'turf_nrm',
+    128,
+    (s) => buildNormalCanvasFromHeight(s, (x, y) => pbrHash(x, y) * 0.75 + pbrHash(x >> 2, y >> 2) * 0.25, 1.5),
+    rx,
+    ry
+  );
+  return { normalMap };
+}
+
+export function createRoofPBRMaps() {
+  const normalMap = makeNormalOrRoughTex('roof_nrm', 128, (s) =>
+    buildNormalCanvasFromHeight(
+      s,
+      (x, y) => ((x % 16 < 1 || y % 16 < 1) ? 0.2 : 0.7 + pbrHash(x, y) * 0.15),
+      1.6
+    )
+  );
+  return { normalMap };
+}
+
+export function createFacadePBRMaps(isPolytechnic = false) {
+  const tag = isPolytechnic ? 'polyFacade_pbr_v1' : 'facade_pbr_v1';
+  const normalMap = makeNormalOrRoughTex(tag + '_nrm', 128, (s) =>
+    buildNormalCanvasFromHeight(
+      s,
+      (x, y) => {
+        if (isPolytechnic) {
+          const inWin = y > 40 && y < 108 && ((x > 7 && x < 58) || (x > 69 && x < 120));
+          return inWin ? 0.12 : 0.78 + pbrHash(x, y) * 0.1;
+        }
+        const inWin = x > 19 && x < 109 && y > 36 && y < 90;
+        const chajja = x > 15 && x < 113 && y > 26 && y <= 36;
+        if (chajja) return 0.96;
+        if (inWin) return 0.1;
+        return 0.74 + pbrHash(x, y) * 0.1;
+      },
+      2.4
+    )
+  );
+  // Roughness map makes window glass GLOSSY & reflective (low roughness) while stucco stays matte!
+  const roughnessMap = makeNormalOrRoughTex(tag + '_rgh', 128, (s) => {
+    const { canvas, ctx } = makeCanvas(s, s);
+    ctx.fillStyle = 'rgb(228,228,228)'; // matte painted plaster (~0.89)
+    ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = 'rgb(26,26,26)'; // crisp glossy reflective window glass (~0.10)!
+    if (isPolytechnic) {
+      ctx.fillRect(9, 43, 47, 62);
+      ctx.fillRect(71, 43, 47, 62);
+    } else {
+      ctx.fillRect(21, 38, 86, 50);
+    }
+    return canvas;
+  });
+  return { normalMap, roughnessMap };
+}

@@ -2120,6 +2120,7 @@
       <kbd>M</kbd> Games  · 
       <kbd>V</kbd> Photo Cam  · 
       <kbd>T</kbd> Time  · 
+      <kbd>R</kbd> Rain  · 
       <kbd>H</kbd> UI  · 
       <kbd>Enter</kbd> Chat
     </div>
@@ -2237,8 +2238,12 @@
               <span>Auto FPS Guard</span>
             </label>
             <label class="gfx-check-row">
-              <input id="gfxBloomEnabled" type="checkbox" />
-              <span>Bloom Glow (High/Ultra PC)</span>
+              <input id="gfxBloomEnabled" type="checkbox" checked />
+              <span>Bloom &amp; ACES Color Grading</span>
+            </label>
+            <label class="gfx-check-row">
+              <input id="settingWeatherEnabled" type="checkbox" checked />
+              <span>Weather Particles &amp; Monsoon</span>
             </label>
             <label class="gfx-check-row">
               <input id="settingFloatingChat" type="checkbox" checked />
@@ -2277,6 +2282,7 @@
               <span id="cacheStatusText">Checking local cache...</span>
             </div>
             <div class="cache-actions">
+              <button id="weatherTriggerBtn" class="cache-btn" type="button">🌧 Rain Shower (R)</button>
               <button id="cacheRedownloadBtn" class="cache-btn" type="button">Re-download</button>
               <button id="cacheClearBtn" class="cache-btn cache-btn-danger" type="button">Clear Cache</button>
             </div>

@@ -22,7 +22,7 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
     preset: 'default',
     resolutionScale: Number(Math.min(safeDpr, 1.35).toFixed(2)),
     shadowMode: '1024',
-    shadowRate: 'static',
+    shadowRate: 'throttled',
     pointLightsMode: 'balanced',
     brightness: 1.0,
     glowIntensity: 1.0,
@@ -30,7 +30,7 @@ export function getDefaultGraphicsConfig(isMobile, deviceDpr = 1) {
     viewDistance: 1.0,
     cloudDetail: 2,
     autoFpsGuard: true,
-    bloomEnabled: false,
+    bloomEnabled: true,
   };
 }
 
@@ -85,7 +85,7 @@ export function getPresetGraphicsConfig(presetName, isMobile, deviceDpr = 1) {
       viewDistance: 1.15,
       cloudDetail: 3,
       autoFpsGuard: false,
-      bloomEnabled: false,
+      bloomEnabled: !isMobile,
     };
   }
   if (presetName === 'ultra') {

@@ -15,6 +15,8 @@ export function createDeepRiverMaterial() {
     uSkyHorizon: { value: new THREE.Color('#fde68a') },
     uSunDir: { value: new THREE.Vector3(0.45, 0.55, 0.65).normalize() },
     uSunColor: { value: new THREE.Color('#fff5d6') },
+    uLampColor: { value: new THREE.Color('#ffb866') },
+    uRainIntensity: { value: 0.0 },
     uNightFactor: { value: 0.0 },
     uFogColor: { value: new THREE.Color('#c7d9ee') },
     uFogNear: { value: 180.0 },
@@ -40,6 +42,8 @@ export function createDeepRiverMaterial() {
     uniform vec3 uSkyHorizon;
     uniform vec3 uSunDir;
     uniform vec3 uSunColor;
+    uniform vec3 uLampColor;
+    uniform float uRainIntensity;
     uniform float uNightFactor;
     uniform vec3 uFogColor;
     uniform float uFogNear;
@@ -100,7 +104,18 @@ export function createDeepRiverMaterial() {
       float hX = fbm(flow1 + vec2(0.18, 0.0)) * 0.6 + fbm(flow2 + vec2(0.18, 0.0)) * 0.4;
       float hZ = fbm(flow1 + vec2(0.0, 0.18)) * 0.6 + fbm(flow2 + vec2(0.0, 0.18)) * 0.4;
 
-      vec3 normal = normalize(vec3((hC - hX) * 2.6, 1.0, (hC - hZ) * 2.6));
+      // Expanding concentric raindrop ripples across Thane Creek during monsoon showers
+      float rRing = 0.0;
+      if (uRainIntensity > 0.02) {
+        vec2 rc = floor(xz * 0.72);
+        vec2 rl = fract(xz * 0.72) - 0.5;
+        float rnd = hash21(rc);
+        float ph = fract(t * (0.85 + rnd * 0.45) + rnd * 6.283);
+        float dR = length(rl);
+        rRing = smoothstep(0.032, 0.0, abs(dR - ph * 0.4)) * (1.0 - ph) * uRainIntensity;
+      }
+
+      vec3 normal = normalize(vec3((hC - hX) * 2.6 + rRing * 0.42, 1.0, (hC - hZ) * 2.6 + rRing * 0.42));
       vec3 viewDir = normalize(cameraPosition - vWorldPos);
 
       // Optical depth variation from broad riverbed contours + current swirls
@@ -129,6 +144,10 @@ export function createDeepRiverMaterial() {
       float specTight = pow(max(dot(normal, halfVec), 0.0), 96.0);
       float specBroad = pow(max(dot(normal, halfVec), 0.0), 18.0);
       waterCol += uSunColor * (specTight * 0.95 + specBroad * 0.16) * (1.0 - uNightFactor * 0.45);
+      // Warm creekside promenade/city glint dancing on ripples at Dusk/Night
+      float warmGlint = smoothstep(0.55, 0.96, hC) * uNightFactor * 0.38;
+      waterCol += uLampColor * warmGlint;
+      waterCol += vec3(0.55, 0.72, 0.86) * rRing * 0.18;
 
       // Night ambiance: keep subtle deep blue-silver moon glint readable
       waterCol *= mix(1.0, 0.44, uNightFactor);
@@ -157,6 +176,8 @@ export function createDeepRiverMaterial() {
     sunPos,
     sunColor,
     waterColor,
+    lampColor,
+    rainIntensity,
     hemiIntensity,
     fog,
   }) => {
@@ -165,6 +186,8 @@ export function createDeepRiverMaterial() {
     if (skyHorizon) uniforms.uSkyHorizon.value.copy(skyHorizon);
     if (sunPos) uniforms.uSunDir.value.copy(sunPos).normalize();
     if (sunColor) uniforms.uSunColor.value.copy(sunColor);
+    if (lampColor) uniforms.uLampColor.value.copy(lampColor);
+    if (rainIntensity !== undefined) uniforms.uRainIntensity.value = rainIntensity;
     if (waterColor) {
       // Derive rich shallow turquoise & deep abyssal sapphire-emerald pair from time preset
       uniforms.uShallowColor.value.copy(waterColor).lerp(new THREE.Color('#2fa3b4'), 0.42);

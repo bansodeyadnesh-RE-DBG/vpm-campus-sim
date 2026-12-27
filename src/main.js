@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createPostProcessingPipeline } from './postProcessing.js';
+import { createSurroundingArchitectureSystem } from './surroundingArchitecture.js';
+import { createPuddlesSystem } from './puddlesAndWetness.js';
+import { createOuterRoadTraffic } from './campusTraffic.js';
+import { createWeatherSystem } from './weatherSystem.js';
 import { createAudioEngine } from './audio.js';
 import {
   FACADE_PALETTES,
@@ -26,6 +27,13 @@ import {
   createRoadTexture,
   createFootpathTexture,
   createBoundaryWallTexture,
+  createRoadPBRMaps,
+  createFootpathPBRMaps,
+  createBoundaryWallPBRMaps,
+  createGroundPBRMaps,
+  createTurfPBRMaps,
+  createRoofPBRMaps,
+  createFacadePBRMaps,
   createLabelSprite,
   createPlayerNametag,
   setTextureAnisotropy,
@@ -151,8 +159,12 @@ function createSafeWebGLRenderer() {
 
 let activeGraphics = loadSavedGraphicsConfig(isMobileDevice, window.devicePixelRatio || 1);
 const renderer = createSafeWebGLRenderer();
-let bloomComposer = null;
-let bloomPass = null;
+let postPipeline = null;
+let surroundingArchSystem = null;
+let puddlesSystem = null;
+let trafficSystem = null;
+let weatherSystem = null;
+const surroundingBuildingSpecs = [];
 const maxDeviceAniso = renderer.capabilities.getMaxAnisotropy?.() || 4;
 let currentAnisotropy = Math.min(
   activeGraphics.preset === 'high' || activeGraphics.preset === 'ultra'
@@ -531,26 +543,31 @@ const sun = new THREE.DirectionalLight(0xffe8c2, 1.6);
 sun.position.set(230, 145, 130);
 sun.castShadow = activeGraphics.shadowMode !== 'off';
 sun.shadow.mapSize.set(initialShadowSize, initialShadowSize);
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.09;
-sun.shadow.camera.near = 30;
-sun.shadow.camera.far = 780;
-sun.shadow.camera.left = -260;
-sun.shadow.camera.right = 260;
-sun.shadow.camera.top = 260;
-sun.shadow.camera.bottom = -260;
+sun.shadow.bias = -0.00035;
+sun.shadow.normalBias = 0.045;
+sun.shadow.radius = 2.6;
+sun.shadow.camera.near = 25;
+sun.shadow.camera.far = 760;
+sun.shadow.camera.left = -215;
+sun.shadow.camera.right = 215;
+sun.shadow.camera.top = 215;
+sun.shadow.camera.bottom = -215;
 scene.add(sun);
 
 const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.28);
 fillLight.position.set(-230, 140, -130);
 scene.add(fillLight);
 
-// --- Base Textured Ground ---
+// --- Base Textured Ground (PBR Normal + Roughness) ---
+const groundPBR = createGroundPBRMaps();
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(2000, 2000),
   new THREE.MeshStandardMaterial({
     map: createGroundTexture(),
-    roughness: 0.9,
+    normalMap: groundPBR.normalMap,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughnessMap: groundPBR.roughnessMap,
+    roughness: 1.0,
     metalness: 0.02,
   })
 );
@@ -558,62 +575,88 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// --- Cached Architectural Materials ---
+// --- Cached Architectural Materials (Paired PBR Normal + Glossy Glass Roughness) ---
 const paletteNames = Object.keys(FACADE_PALETTES);
 const defaultPaletteNames = paletteNames.filter((key) => key !== 'vpmPolytechnic');
 const facadeMaterials = {};
 const wallMatList = [];
+const stdFacadePBR = createFacadePBRMaps(false);
+const polyFacadePBR = createFacadePBRMaps(true);
+const roofPBR = createRoofPBRMaps();
 
 for (const key of paletteNames) {
   const pal = FACADE_PALETTES[key];
-  const { map, emissiveMap } =
-    key === 'vpmPolytechnic'
-      ? createPolytechnicFacadeTextures(pal)
-      : createFacadeTextures(pal);
+  const isPoly = key === 'vpmPolytechnic';
+  const { map, emissiveMap } = isPoly
+    ? createPolytechnicFacadeTextures(pal)
+    : createFacadeTextures(pal);
+  const fPBR = isPoly ? polyFacadePBR : stdFacadePBR;
   const wallMat = new THREE.MeshStandardMaterial({
     map,
+    normalMap: fPBR.normalMap,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: fPBR.roughnessMap,
     emissive: new THREE.Color(0xffe9be),
     emissiveMap,
     emissiveIntensity: 0.0,
-    roughness: 0.76,
-    metalness: 0.1,
-    envMapIntensity: 0.55,
+    roughness: 1.0,
+    metalness: 0.14,
+    envMapIntensity: 0.9,
   });
   const roofMat = new THREE.MeshStandardMaterial({
     map: createRoofTexture(pal.roof),
-    roughness: 0.9,
-    metalness: 0.05,
+    normalMap: roofPBR.normalMap,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughness: 0.92,
+    metalness: 0.04,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(pal.trim),
-    roughness: 0.85,
+    roughness: 0.86,
+    metalness: 0.02,
   });
   facadeMaterials[key] = { wallMat, roofMat, trimMat };
   wallMatList.push(wallMat);
 }
 
 const waterMat = createDeepRiverMaterial();
+const turfPBR = createTurfPBRMaps(0.04, 0.04);
 const turfMat = new THREE.MeshStandardMaterial({
   map: createTurfTexture(),
-  roughness: 0.92,
+  normalMap: turfPBR.normalMap,
+  normalScale: new THREE.Vector2(0.45, 0.45),
+  roughness: 0.95,
+  metalness: 0.0,
 });
+const sportsTurfPBR = createTurfPBRMaps(0.018, 0.018);
 const sportsTurfMat = new THREE.MeshStandardMaterial({
   map: createSportsTurfTexture(),
-  roughness: 0.88,
+  normalMap: sportsTurfPBR.normalMap,
+  normalScale: new THREE.Vector2(0.5, 0.5),
+  roughness: 0.92,
+  metalness: 0.0,
 });
 const roadTex = createRoadTexture();
 roadTex.wrapT = THREE.ClampToEdgeWrapping;
+const roadPBR = createRoadPBRMaps();
 const roadMat = new THREE.MeshStandardMaterial({
   map: roadTex,
-  roughness: 0.88,
-  metalness: 0.02,
-  envMapIntensity: 0.25,
+  normalMap: roadPBR.normalMap,
+  normalScale: new THREE.Vector2(0.2, 0.2),
+  roughnessMap: roadPBR.roughnessMap,
+  roughness: 1.0,
+  metalness: 0.03,
+  envMapIntensity: 0.3,
 });
 const footpathTex = createFootpathTexture();
 footpathTex.wrapT = THREE.ClampToEdgeWrapping;
+const footpathPBR = createFootpathPBRMaps();
 const footpathMat = new THREE.MeshStandardMaterial({
   map: footpathTex,
-  roughness: 0.88,
+  normalMap: footpathPBR.normalMap,
+  normalScale: new THREE.Vector2(1.05, 1.05),
+  roughnessMap: footpathPBR.roughnessMap,
+  roughness: 1.0,
   metalness: 0.02,
 });
 const roadCurbMat = new THREE.MeshStandardMaterial({
@@ -763,7 +806,14 @@ const sportsFloodlightMat = new THREE.MeshStandardMaterial({
 });
 const sportsFieldLights = [];
 const boundaryWallBaseTex = createBoundaryWallTexture();
-const boundaryWallMat = new THREE.MeshStandardMaterial({ map: boundaryWallBaseTex, roughness: 0.9 });
+const boundaryWallPBR = createBoundaryWallPBRMaps();
+const boundaryWallMat = new THREE.MeshStandardMaterial({
+  map: boundaryWallBaseTex,
+  normalMap: boundaryWallPBR.normalMap,
+  normalScale: new THREE.Vector2(0.85, 0.85),
+  roughnessMap: boundaryWallPBR.roughnessMap,
+  roughness: 1.0,
+});
 const boundaryPillarMat = new THREE.MeshStandardMaterial({ color: 0xcdc4b2, roughness: 0.88 });
 const boundaryCapMat = new THREE.MeshStandardMaterial({ color: 0x9c9588, roughness: 0.85 });
 const boundaryFenceMat = new THREE.MeshStandardMaterial({
@@ -1926,7 +1976,7 @@ function buildRoadsFromFeatures(roadFeatures) {
         });
       }
 
-      roadSegments.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, width, isFootpath, isRoundaboutLoop });
+      roadSegments.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, len, width, surfaceY, isFootpath, isRoundaboutLoop });
     }
   }
   batchGroupMeshes(roadsGroup, { forceNoCastShadow: true });
@@ -2491,6 +2541,7 @@ function detectCampusAxisAndOuterRoad(rb, rawBuildings) {
     rb,
     inwardX: bestDriveway.inwardX,
     inwardZ: bestDriveway.inwardZ,
+    outerRoadPts: pts,
     westWallLine,
     westCum,
     g1Proj,
@@ -3623,7 +3674,22 @@ async function loadCampus() {
       } else {
         registerPolygonCollider(poly, doorway);
       }
-      addRoofDetails(fp.outer, height, trimMat, override.hasWaterTanks ?? floors >= 3);
+      if (isPolytechnic || id === 'way/352965428') {
+        addRoofDetails(fp.outer, height, trimMat, override.hasWaterTanks ?? floors >= 3);
+      } else {
+        const prWall = projectOntoPolyline(fp.cx, fp.cz, westWallLine, westCum, rb.cx, rb.cz);
+        const isOuterCommercial = prWall.signedInward < 0.5 || Math.hypot(fp.cx, fp.cz) > 125;
+        surroundingBuildingSpecs.push({
+          id,
+          outerXZ: fp.outer,
+          height,
+          floors,
+          hasTanks: override.hasWaterTanks ?? floors >= 3,
+          isAcademic: /vpm|college|school|institute|vidya|polytechnic|brims|hospitality|management|bandodkar|bedekar/i.test(displayName),
+          isOuterCommercial,
+          trimHex: FACADE_PALETTES[paletteKey]?.trim,
+        });
+      }
 
       if (bestEdge) {
         const {
@@ -3829,6 +3895,30 @@ async function loadCampus() {
   scene.add(landscapeGroup);
   batchGroupMeshes(allRoofsGroup, { forceNoCastShadow: isMobileDevice });
   scene.add(allRoofsGroup);
+  surroundingArchSystem = createSurroundingArchitectureSystem({
+    buildings: surroundingBuildingSpecs,
+    floorHeight: FLOOR_HEIGHT,
+    pointInRing,
+    isMobile: isMobileDevice,
+  });
+  scene.add(surroundingArchSystem.group);
+  trafficSystem = createOuterRoadTraffic({
+    outerRoadPts: axis.outerRoadPts,
+    isMobile: isMobileDevice,
+  });
+  scene.add(trafficSystem.group);
+  puddlesSystem = createPuddlesSystem({
+    roadSegments,
+    isPointBlocked: (x, z, r) => pointInAnyFootprint(x, z, buildingFootprints, r),
+    isMobile: isMobileDevice,
+  });
+  scene.add(puddlesSystem.group);
+  weatherSystem = createWeatherSystem({
+    isMobile: isMobileDevice,
+    onToast: showCoffeeToast,
+    audio,
+  });
+  scene.add(weatherSystem.group);
 
   // Build expanded G-1 Turf Arena, Open Ground, G-2 Turf Arena, Creeper Pergola Promenade & Jungle Grove
   sportsComplexSystem = createSportsComplexReplica({
@@ -4283,12 +4373,15 @@ function syncSceneFromTimeState() {
   hemiLight.groundColor.copy(currentTimeState.hemiGround);
   hemiLight.intensity = currentTimeState.hemiIntensity * bScale;
 
+  const rainState = weatherSystem?.getState() || { rainIntensity: 0, wetness: 0 };
   waterMat.userData.updateEnvironment?.({
     skyTop: currentTimeState.skyTop,
     skyHorizon: currentTimeState.skyHorizon,
     sunPos: currentTimeState.sunPos,
     sunColor: currentTimeState.sunColor,
     waterColor: currentTimeState.waterColor,
+    lampColor: currentTimeState.lampColor,
+    rainIntensity: rainState.rainIntensity,
     hemiIntensity: currentTimeState.hemiIntensity,
     fog: scene.fog,
   });
@@ -4363,31 +4456,46 @@ function syncSceneFromTimeState() {
   const polyNightFactor = Math.min(1.0, (currentTimeState.windowGlow / 0.65) * gScale);
   polytechnicFrontageLighting?.(polyNightFactor, currentTimeState.lampColor);
   polytechnicInteriorSystem?.updateLighting(polyNightFactor, currentTimeState.lampColor);
+  surroundingArchSystem?.updateLighting(polyNightFactor);
+  const trafficLightFactor = Math.min(
+    1.35,
+    Math.max(polyNightFactor * 1.1, rainState.rainIntensity * 0.72)
+  );
+  trafficSystem?.updateLighting(trafficLightFactor);
 
-  if (bloomPass) {
-    bloomPass.strength = currentTimeState.bloomStrength * (0.6 + 0.4 * gScale);
-    bloomPass.threshold = currentTimeState.bloomThreshold;
-    bloomPass.radius = currentTimeState.bloomRadius;
+  if (postPipeline) {
+    postPipeline.updateLook({
+      bloomStrength: currentTimeState.bloomStrength,
+      bloomThreshold: currentTimeState.bloomThreshold,
+      bloomRadius: currentTimeState.bloomRadius,
+      glowScale: gScale,
+      rainIntensity: rainState.rainIntensity,
+      label: TIME_PRESETS[timeIndex]?.label || 'Morning',
+    });
   }
 }
 
 function ensureBloomPipeline() {
   if (!activeGraphics.bloomEnabled) return null;
-  if (!bloomComposer) {
-    bloomComposer = new EffectComposer(renderer);
-    bloomComposer.setPixelRatio(renderer.getPixelRatio());
-    bloomComposer.setSize(window.innerWidth, window.innerHeight);
-    bloomComposer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      currentTimeState.bloomStrength * (0.6 + 0.4 * activeGraphics.glowIntensity),
-      currentTimeState.bloomRadius,
-      currentTimeState.bloomThreshold
-    );
-    bloomComposer.addPass(bloomPass);
-    bloomComposer.addPass(new OutputPass());
+  if (!postPipeline) {
+    postPipeline = createPostProcessingPipeline({
+      renderer,
+      scene,
+      camera,
+      width: window.innerWidth,
+      height: window.innerHeight,
+      pixelRatio: renderer.getPixelRatio(),
+    });
+    postPipeline.updateLook({
+      bloomStrength: currentTimeState.bloomStrength,
+      bloomThreshold: currentTimeState.bloomThreshold,
+      bloomRadius: currentTimeState.bloomRadius,
+      glowScale: activeGraphics.glowIntensity,
+      rainIntensity: weatherSystem?.getState().rainIntensity || 0,
+      label: TIME_PRESETS[timeIndex]?.label || 'Morning',
+    });
   }
-  return bloomComposer;
+  return postPipeline;
 }
 
 function setTimeStateFromPreset(state, preset) {
@@ -5579,6 +5687,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyV' && !e.repeat) toggleFreeCam();
   if (e.code === 'KeyT' && !e.repeat) cycleTimeOfDay();
+  if (e.code === 'KeyR' && !e.repeat && weatherSystem) {
+    const ws = weatherSystem.getState();
+    if (ws.phase === 'buildup' || ws.phase === 'rain') weatherSystem.stopRain();
+    else weatherSystem.triggerRain(48);
+  }
   if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean-hud');
   if (e.code === 'Space' && !freeCamMode) triggerJump();
 });
@@ -5715,8 +5828,8 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  if (bloomComposer) {
-    bloomComposer.setSize(window.innerWidth, window.innerHeight);
+  if (postPipeline) {
+    postPipeline.setSize(window.innerWidth, window.innerHeight);
   }
 });
 
@@ -6324,7 +6437,7 @@ function applyAnisotropyToScene(targetAniso) {
     if (!obj.isMesh || !obj.material) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
-      for (const tex of [mat.map, mat.normalMap, mat.emissiveMap]) {
+      for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.emissiveMap]) {
         if (tex && !updated.has(tex)) {
           updated.add(tex);
           tex.anisotropy = targetAniso;
@@ -6420,6 +6533,18 @@ if (audioVolSlider) {
   });
 }
 
+const weatherEnabledChk = document.getElementById('settingWeatherEnabled');
+const weatherTriggerBtn = document.getElementById('weatherTriggerBtn');
+weatherEnabledChk?.addEventListener('change', () => {
+  weatherSystem?.setEnabled(weatherEnabledChk.checked);
+});
+weatherTriggerBtn?.addEventListener('click', () => {
+  if (!weatherSystem) return;
+  const ws = weatherSystem.getState();
+  if (ws.phase === 'buildup' || ws.phase === 'rain') weatherSystem.stopRain();
+  else weatherSystem.triggerRain(48);
+});
+
 let smoothDt = 1 / 60;
 
 function animate() {
@@ -6473,8 +6598,72 @@ function animate() {
   }
 
   skyUniforms.time.value += dt;
+  const nightDarknessNow = Math.max(0, Math.min(1, (0.35 - currentTimeState.hemiIntensity) / 0.24));
+  const camCheckPos = trailerCam.isActive() ? camera.position : player.position;
+  const insideNow = interiorFloorAreas.some(
+    (area) => area.height === 0 && pointInRing(camCheckPos.x, camCheckPos.z, area.outer)
+  );
+  if (weatherSystem) {
+    weatherSystem.update(
+      dt,
+      trailerCam.isActive() ? camera.position : player.position,
+      nightDarknessNow,
+      insideNow
+    );
+    const ws = weatherSystem.getState();
+    // Smooth wet-asphalt & wet-paver sheen during Thane monsoon showers (and gradual dry-out!)
+    const wet = ws.wetness;
+    const rainI = ws.rainIntensity;
+    roadMat.roughness = THREE.MathUtils.lerp(1.0, 0.46, wet);
+    roadMat.envMapIntensity = THREE.MathUtils.lerp(0.3, 0.72, wet);
+    roadMat.color.setScalar(THREE.MathUtils.lerp(1.0, 0.72, wet));
+    footpathMat.roughness = THREE.MathUtils.lerp(1.0, 0.55, wet);
+    footpathMat.envMapIntensity = THREE.MathUtils.lerp(0.35, 0.78, wet);
+    // Authentic monsoon overcast sky & sun softening during heavy showers
+    if (rainI > 0.01) {
+      sun.intensity = currentTimeState.sunIntensity * activeGraphics.brightness * THREE.MathUtils.lerp(1.0, 0.38, rainI);
+      skyUniforms.cloudOpacity.value = Math.min(0.95, currentTimeState.cloudOpacity + rainI * 0.42);
+      skyUniforms.cloudColor.value.copy(currentTimeState.cloudColor).lerp(new THREE.Color(0x4b5563), rainI * 0.58);
+      skyUniforms.sunDiscSize.value = THREE.MathUtils.lerp(currentTimeState.sunDiscSize, 1.0, rainI * 0.9);
+      skyUniforms.topColor.value.copy(currentTimeState.skyTop).lerp(new THREE.Color(0x283244), rainI * 0.55);
+      skyUniforms.horizonColor.value.copy(currentTimeState.skyHorizon).lerp(new THREE.Color(0x64748b), rainI * 0.48);
+    } else if (!timeTransition) {
+      sun.intensity = currentTimeState.sunIntensity * activeGraphics.brightness;
+      skyUniforms.cloudOpacity.value = currentTimeState.cloudOpacity;
+      skyUniforms.cloudColor.value.copy(currentTimeState.cloudColor);
+      skyUniforms.sunDiscSize.value = currentTimeState.sunDiscSize;
+      skyUniforms.topColor.value.copy(currentTimeState.skyTop);
+      skyUniforms.horizonColor.value.copy(currentTimeState.skyHorizon);
+    }
+    puddlesSystem?.update({
+      time: skyUniforms.time.value,
+      wetness: wet,
+      rainIntensity: ws.rainIntensity,
+      skyTop: currentTimeState.skyTop,
+      skyHorizon: currentTimeState.skyHorizon,
+      sunPos: currentTimeState.sunPos,
+      sunColor: currentTimeState.sunColor,
+      lampColor: currentTimeState.lampColor,
+      nightFactor: nightDarknessNow,
+      fog: scene.fog,
+    });
+    trafficSystem?.updateLighting(
+      Math.min(1.35, Math.max((currentTimeState.windowGlow / 0.65) * activeGraphics.glowIntensity * 1.1, ws.rainIntensity * 0.72))
+    );
+    postPipeline?.updateLook({
+      bloomStrength: currentTimeState.bloomStrength + ws.wetness * 0.08 * nightDarknessNow,
+      bloomThreshold: currentTimeState.bloomThreshold,
+      bloomRadius: currentTimeState.bloomRadius,
+      glowScale: activeGraphics.glowIntensity,
+      rainIntensity: ws.rainIntensity,
+      label: TIME_PRESETS[timeIndex]?.label || 'Morning',
+    });
+  }
+  trafficSystem?.update(dt);
   waterMat.userData.updateEnvironment?.({
     time: skyUniforms.time.value,
+    lampColor: currentTimeState.lampColor,
+    rainIntensity: weatherSystem?.getState().rainIntensity || 0,
     fog: scene.fog,
   });
 
@@ -6484,8 +6673,8 @@ function animate() {
     const rate = activeGraphics.shadowRate;
     if (
       (timeTransition && shadowTickCounter % 5 === 0) ||
-      (rate === 'smooth' && isLocalMoving) ||
-      (rate === 'throttled' && isLocalMoving && shadowTickCounter % 24 === 0)
+      (rate === 'smooth' && (isLocalMoving || trafficSystem)) ||
+      (rate === 'throttled' && shadowTickCounter % 18 === 0)
     ) {
       renderer.shadowMap.needsUpdate = true;
     }
@@ -6570,6 +6759,14 @@ if (DEBUG_MODE) {
     camera.position.set(px, py, pz);
     controls.target.set(tx, ty, tz);
     controls.update();
+    skyMesh.position.copy(camera.position);
+    if (activeGraphics.bloomEnabled) {
+      const composer = ensureBloomPipeline();
+      if (composer) {
+        composer.render();
+        return;
+      }
+    }
     renderer.render(scene, camera);
   };
   window.__vpmTeleport = (x, z) => {
@@ -6577,7 +6774,16 @@ if (DEBUG_MODE) {
     player.position.set(x, 0, z);
     snapFollowCamera();
   };
-  window.__vpmSetTime = (idx) => applyTimeOfDay(idx, true);
+  window.__vpmSetTime = (idx) => {
+    timeIndex = ((idx % TIME_PRESETS.length) + TIME_PRESETS.length) % TIME_PRESETS.length;
+    applyTimeOfDay(timeIndex, true);
+  };
+  window.__vpmTriggerRain = (dur = 48) => weatherSystem?.triggerRain(dur);
+  window.__vpmSetRain = (intensity = 1, wetness = 1) => {
+    weatherSystem?.setImmediateRain(intensity, wetness);
+    syncSceneFromTimeState();
+  };
+  window.__vpmGetWeather = () => weatherSystem?.getState() || null;
   window.__vpmGetGates = () => ({
     g1: teleportPoints.gate1 || null,
     g2: gate2System?.group ? { x: gate2System.group.position.x, z: gate2System.group.position.z, rotY: gate2System.group.rotation.y, L: gate2System.tunnelLength } : null,
@@ -6601,6 +6807,13 @@ if (DEBUG_MODE) {
   window.__vpmTrailerShotAt = (idx, rawT) => {
     const name = trailerCam.previewAt(idx, rawT);
     skyMesh.position.copy(camera.position);
+    if (activeGraphics.bloomEnabled) {
+      const composer = ensureBloomPipeline();
+      if (composer) {
+        composer.render();
+        return { name, pos: camera.position.toArray().map((v) => Math.round(v * 100) / 100) };
+      }
+    }
     renderer.render(scene, camera);
     return { name, pos: camera.position.toArray().map((v) => Math.round(v * 100) / 100) };
   };

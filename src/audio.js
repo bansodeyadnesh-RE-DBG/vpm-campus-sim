@@ -43,6 +43,9 @@ export function createAudioEngine() {
   let breezeSubGain = null;
   let creekMixGain = null;
   let droneMixGain = null;
+  let rainMixGain = null;
+  let rainFilter = null;
+  let rainIntensity = 0;
   const ambientLoopNodes = [];
   let ambientTimer = null;
   let nightCreekTimer = null;
@@ -126,6 +129,22 @@ export function createAudioEngine() {
       creekMixGain = c.createGain();
       creekMixGain.gain.value = 0.0001;
       creekMixGain.connect(ambientGain);
+
+      // Filtered pink-noise Thane monsoon rain patter (silent until rain starts)
+      const rainSrc = c.createBufferSource();
+      rainSrc.buffer = pinkNoiseBuffer;
+      rainSrc.loop = true;
+      rainFilter = c.createBiquadFilter();
+      rainFilter.type = 'bandpass';
+      rainFilter.frequency.value = 1150;
+      rainFilter.Q.value = 0.55;
+      rainMixGain = c.createGain();
+      rainMixGain.gain.value = 0.0;
+      rainSrc.connect(rainFilter);
+      rainFilter.connect(rainMixGain);
+      rainMixGain.connect(ambientGain);
+      rainSrc.start(0);
+      ambientLoopNodes.push(rainSrc);
 
       const cBed = c.createBufferSource();
       cBed.buffer = pinkNoiseBuffer;
@@ -436,9 +455,16 @@ export function createAudioEngine() {
       const s = String(labelOrId || '').toLowerCase();
       if (s.includes('mid')) currentTimePreset = 'midday';
       else if (s.includes('gold')) currentTimePreset = 'golden';
-      else if (s.includes('even') || s.includes('night')) currentTimePreset = 'evening';
+      else if (s.includes('dusk') || s.includes('even') || s.includes('night')) currentTimePreset = 'evening';
       else currentTimePreset = 'morning';
       applyAmbientMood();
+    },
+    setRainIntensity(val) {
+      rainIntensity = Math.max(0, Math.min(1, Number(val) || 0));
+      if (!ctx || !rainMixGain || !rainFilter) return;
+      const now = ctx.currentTime;
+      rainMixGain.gain.setTargetAtTime(rainIntensity * 0.78, now, 0.35);
+      rainFilter.frequency.setTargetAtTime(920 + rainIntensity * 640, now, 0.35);
     },
     playStep(sprint = false, slow = false, surface = 'concrete') {
       const now = performance.now();
