@@ -48,6 +48,7 @@ export function createAudioEngine() {
   let rainPatterGain = null;
   let rainPatterFilter = null;
   let rainIntensity = 0;
+  let thunderBuffer = null;
   const ambientLoopNodes = [];
   let ambientTimer = null;
   let nightCreekTimer = null;
@@ -292,6 +293,136 @@ export function createAudioEngine() {
     }
   }
 
+  // Exact #6 Heavy Squall Thunderclap stereo AudioBuffer synthesized once (zero extra HTTP downloads!)
+  function getSquallThunderBuffer(c) {
+    if (thunderBuffer) return thunderBuffer;
+    const sr = c.sampleRate;
+    const dur = 6.9;
+    const len = Math.floor(dur * sr);
+    const buffer = c.createBuffer(2, len, sr);
+    const outL = buffer.getChannelData(0);
+    const outR = buffer.getChannelData(1);
+
+    let s = 606 >>> 0;
+    const rng = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    const makePink = () => {
+      const p = new Float32Array(len);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = rng() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        p[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.18;
+        b6 = w * 0.115926;
+      }
+      return p;
+    };
+    const bp = (src, fcFn, q = 0.8) => {
+      const out = new Float32Array(len);
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0, b0 = 0, b2 = 0, a1 = 0, a2 = 0;
+      for (let i = 0; i < len; i++) {
+        if ((i & 31) === 0) {
+          const fc = Math.max(25, Math.min(12000, fcFn(i / sr)));
+          const w0 = (2 * Math.PI * fc) / sr;
+          const alpha = Math.sin(w0) / (2 * q);
+          const a0 = 1 + alpha;
+          b0 = alpha / a0;
+          b2 = -alpha / a0;
+          a1 = (-2 * Math.cos(w0)) / a0;
+          a2 = (1 - alpha) / a0;
+        }
+        const x0 = src[i];
+        const y0 = b0 * x0 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+        out[i] = y0;
+      }
+      return out;
+    };
+    const lp = (src, fcFn) => {
+      const out = new Float32Array(len);
+      let y1 = 0, y2 = 0;
+      for (let i = 0; i < len; i++) {
+        const f = Math.min(0.45, Math.max(15, fcFn(i / sr)) / sr);
+        const a = 1 - Math.exp(-2 * Math.PI * f);
+        y1 += a * (src[i] - y1);
+        y2 += a * (y1 - y2);
+        out[i] = y2;
+      }
+      return out;
+    };
+    const pinkL = makePink();
+    const pinkR = makePink();
+    const crackL = bp(pinkL, (t) => 3400 * Math.exp(-t * 2.5) + 380, 0.8);
+    const crackR = bp(pinkR, (t) => 3300 * Math.exp(-t * 2.5) + 360, 0.8);
+    const roarL = lp(pinkL, (t) => 980 * Math.exp(-t * 0.35) + 85);
+    const roarR = lp(pinkR, (t) => 940 * Math.exp(-t * 0.35) + 82);
+    const ph1 = rng() * Math.PI * 2, ph2 = rng() * Math.PI * 2;
+    const ph3 = rng() * Math.PI * 2, ph4 = rng() * Math.PI * 2;
+
+    const addEnv = (dst, src, startSec, gain, atkSec, decSec, rateA, rateB, pA, pB) => {
+      const st = Math.floor(startSec * sr);
+      const atk = Math.max(1, Math.floor(atkSec * sr));
+      const dec = Math.max(1, Math.floor(decSec * sr));
+      const end = Math.min(len, st + atk + dec);
+      for (let i = st; i < end; i++) {
+        const k = i - st;
+        const env = k < atk ? Math.pow(k / atk, 0.65) : Math.pow(1 - (k - atk) / dec, 1.9);
+        let mod = 1;
+        if (rateA) {
+          const t = i / sr;
+          const m = 0.5 + 0.28 * Math.sin(t * rateA * Math.PI * 2 + pA) + 0.16 * Math.sin(t * rateB * Math.PI * 2 + pB);
+          mod = 0.45 + 0.55 * Math.max(0, Math.min(1, m));
+        }
+        dst[i] += src[i] * env * gain * mod;
+      }
+    };
+    const addSub = (dst, startSec, f0, f1, subDur, gain) => {
+      const st = Math.floor(startSec * sr);
+      const n = Math.floor(subDur * sr);
+      let phase = 0;
+      for (let k = 0; k < n && st + k < len; k++) {
+        const u = k / n;
+        const f = f0 * Math.pow(f1 / f0, Math.pow(u, 0.55));
+        phase += (2 * Math.PI * f) / sr;
+        const env = Math.sin(Math.min(1, u * 18) * (Math.PI / 2)) * Math.pow(1 - u, 1.75);
+        dst[st + k] += (Math.sin(phase) + 0.3 * Math.sin(phase * 2)) * env * gain;
+      }
+    };
+
+    // Exact #6 punchy close crack + roaring body + dual sub-bass drop
+    addEnv(outL, crackL, 0.0, 3.8, 0.004, 0.46, 0, 0, 0, 0);
+    addEnv(outR, crackR, 0.01, 3.9, 0.004, 0.48, 0, 0, 0, 0);
+    addEnv(outL, roarL, 0.02, 3.5, 0.04, 6.2, 1.8, 4.4, ph1, ph2);
+    addEnv(outR, roarR, 0.03, 3.6, 0.05, 6.2, 2.1, 4.9, ph3, ph4);
+    addSub(outL, 0.0, 80, 24, 2.9, 1.2);
+    addSub(outR, 0.0, 78, 24, 2.9, 1.2);
+
+    // Analog soft-clip mastering normalized loud to -0.4 dBFS peak
+    let max = 1e-6;
+    for (let i = 0; i < len; i++) {
+      outL[i] = Math.tanh(outL[i] * 2.0);
+      outR[i] = Math.tanh(outR[i] * 2.0);
+      if (Math.abs(outL[i]) > max) max = Math.abs(outL[i]);
+      if (Math.abs(outR[i]) > max) max = Math.abs(outR[i]);
+    }
+    const scale = 0.96 / max;
+    const fade = Math.floor(0.25 * sr);
+    for (let i = 0; i < len; i++) {
+      const tail = i > len - fade ? (len - i) / fade : 1;
+      outL[i] *= scale * tail;
+      outR[i] *= scale * tail;
+    }
+    thunderBuffer = buffer;
+    return buffer;
+  }
+
   function applyAmbientMood() {
     if (!ctx || !breezeFilter || !breezeSubGain) return;
     const now = ctx.currentTime;
@@ -483,67 +614,40 @@ export function createAudioEngine() {
       rainFilter.frequency.setTargetAtTime(780 + rainIntensity * 580, now, 0.35);
       rainPatterGain?.gain.setTargetAtTime(rainIntensity * 0.34, now, 0.35);
     },
-    playThunder({ intensity = 0.75, distance = 0.35 } = {}) {
+    playThunder({ intensity = 0.95, distance = 0.3 } = {}) {
       const c = ensureContext();
-      if (!c || !enabled || !sfxGain || !pinkNoiseBuffer) return;
+      if (!c || !enabled || !masterGain) return;
       try {
         const now = c.currentTime;
-        const amp = Math.max(0.18, Math.min(1.25, intensity));
+        const buf = getSquallThunderBuffer(c);
+        const src = c.createBufferSource();
+        src.buffer = buf;
         const dist = Math.max(0.05, Math.min(1.0, distance));
-        const dur = 3.2 + (1.0 - dist) * 2.2;
+        // Subtle pitch & lowpass shift so distant strikes rumble deeper while close strikes rip sharply!
+        src.playbackRate.value = 0.92 + (1 - dist) * 0.14;
 
-        // 1. Sharp electric crack for close lightning strikes
-        if (dist < 0.45) {
-          const crackSrc = c.createBufferSource();
-          crackSrc.buffer = pinkNoiseBuffer;
-          const crackFilt = c.createBiquadFilter();
-          crackFilt.type = 'bandpass';
-          crackFilt.frequency.setValueAtTime(1900, now);
-          crackFilt.frequency.exponentialRampToValueAtTime(420, now + 0.28);
-          crackFilt.Q.value = 0.9;
-          const crackGain = c.createGain();
-          crackGain.gain.setValueAtTime(0.001, now);
-          crackGain.gain.linearRampToValueAtTime(amp * (0.55 - dist * 0.7), now + 0.015);
-          crackGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.38);
-          crackSrc.connect(crackFilt);
-          crackFilt.connect(crackGain);
-          crackGain.connect(sfxGain);
-          crackSrc.start(now, Math.random() * 1.5);
-          crackSrc.stop(now + 0.42);
+        const filt = c.createBiquadFilter();
+        filt.type = 'lowpass';
+        filt.frequency.value = Math.max(520, 6200 - dist * 4600);
+
+        const g = c.createGain();
+        // Punchy loudness floor so thunder cuts right over rain (still respects Master Volume & Mute)
+        const level = Math.max(0.32, Math.min(1.35, intensity * (0.65 + 0.55 * volume) * (1.08 - dist * 0.35)));
+        g.gain.setValueAtTime(level, now);
+
+        src.connect(filt);
+        filt.connect(g);
+        g.connect(masterGain);
+        src.start(now);
+
+        // Iconic #6 wind/rain gust swell synced with the thunderclap
+        if (rainMixGain && rainIntensity > 0.1) {
+          const baseRain = rainIntensity * 0.92;
+          rainMixGain.gain.cancelScheduledValues(now);
+          rainMixGain.gain.setValueAtTime(rainMixGain.gain.value, now);
+          rainMixGain.gain.linearRampToValueAtTime(Math.min(1.35, baseRain * 1.42), now + 0.18);
+          rainMixGain.gain.setTargetAtTime(baseRain, now + 1.8, 0.95);
         }
-
-        // 2. Deep chest-thumping booming thunder drop
-        const boomOsc = c.createOscillator();
-        boomOsc.type = 'triangle';
-        boomOsc.frequency.setValueAtTime(64 - dist * 16, now + 0.02);
-        boomOsc.frequency.exponentialRampToValueAtTime(28, now + 0.95);
-        const boomGain = c.createGain();
-        boomGain.gain.setValueAtTime(0.001, now);
-        boomGain.gain.linearRampToValueAtTime(amp * (0.48 - dist * 0.18), now + 0.08);
-        boomGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.15);
-        boomOsc.connect(boomGain);
-        boomGain.connect(sfxGain);
-        boomOsc.start(now);
-        boomOsc.stop(now + 1.2);
-
-        // 3. Long rolling low-frequency thunder echo across Thane Creek
-        const rollSrc = c.createBufferSource();
-        rollSrc.buffer = pinkNoiseBuffer;
-        const rollFilt = c.createBiquadFilter();
-        rollFilt.type = 'lowpass';
-        rollFilt.frequency.setValueAtTime(340 - dist * 180, now + 0.04);
-        rollFilt.frequency.exponentialRampToValueAtTime(75, now + dur);
-        const rollGain = c.createGain();
-        rollGain.gain.setValueAtTime(0.001, now);
-        rollGain.gain.linearRampToValueAtTime(amp * 0.65, now + 0.12 + dist * 0.25);
-        rollGain.gain.setValueAtTime(amp * 0.42, now + 0.75);
-        rollGain.gain.linearRampToValueAtTime(amp * 0.52, now + 1.05);
-        rollGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
-        rollSrc.connect(rollFilt);
-        rollFilt.connect(rollGain);
-        rollGain.connect(sfxGain);
-        rollSrc.start(now, Math.random() * 1.2);
-        rollSrc.stop(now + dur + 0.15);
       } catch {
         // Ignore audio scheduling errors in restricted contexts
       }
