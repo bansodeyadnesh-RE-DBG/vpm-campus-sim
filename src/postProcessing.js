@@ -113,12 +113,12 @@ export function createPostProcessingPipeline({ renderer, scene, camera, width, h
       u.uCoolShadows.value.set(0.93, 0.97, 1.08);
       u.uVignette.value = 0.18;
     } else if (lbl.includes('golden')) {
-      u.uContrast.value = 1.06;
-      u.uSaturation.value = 1.08;
-      u.uGreenBoost.value = 0.1;
-      u.uWarmHighlights.value.set(1.04, 0.99, 0.95);
-      u.uCoolShadows.value.set(0.94, 0.96, 1.05);
-      u.uVignette.value = 0.2;
+      u.uContrast.value = 1.07;
+      u.uSaturation.value = 1.1;
+      u.uGreenBoost.value = 0.08;
+      u.uWarmHighlights.value.set(1.1, 0.97, 0.82);
+      u.uCoolShadows.value.set(0.96, 0.95, 1.02);
+      u.uVignette.value = 0.19;
     } else {
       // Morning & Midday: rich natural greens & warm sunlit highlights
       u.uContrast.value = 1.05;
