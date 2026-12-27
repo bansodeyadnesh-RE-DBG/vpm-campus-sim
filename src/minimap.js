@@ -10,6 +10,8 @@ export function createMinimapSystem({
   getPlayerPose,
   getRemotePlayers,
   getQuestMarkers,
+  shouldHideOtherPlayers,
+  isMobile = false,
   onFastTravel,
   onWaypointChange,
   onRouteUpdate,
@@ -692,8 +694,9 @@ export function createMinimapSystem({
       drawWaypointMarker(ctx, pTarget.mx, pTarget.my, waypoint.label, false);
     }
 
-    // Online friends
-    const remotes = getRemotePlayers?.();
+    // Online friends (hidden during Hide & Seek so seekers cannot cheat!)
+    const hideOthers = Boolean(shouldHideOtherPlayers?.());
+    const remotes = hideOthers ? null : getRemotePlayers?.();
     if (remotes) {
       for (const rp of remotes.values()) {
         const { mx, my } = worldToFullMap(rp.avatar.position.x, rp.avatar.position.z);
@@ -709,6 +712,17 @@ export function createMinimapSystem({
         ctx.textAlign = 'center';
         ctx.fillText(rp.name, mx, my + 15);
       }
+    }
+    if (hideOthers) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.fillRect(mapCssW * 0.5 - 122, 10, 244, 24);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(mapCssW * 0.5 - 122, 10, 244, 24);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🕵️ Players hidden during Hide & Seek', mapCssW * 0.5, 26);
     }
 
     // Local player arrow
@@ -826,7 +840,8 @@ export function createMinimapSystem({
       ctx.fillText(`${dist}m`, 6, 12);
     }
 
-    const remotes = getRemotePlayers?.();
+    const hideOthers = Boolean(shouldHideOtherPlayers?.());
+    const remotes = hideOthers ? null : getRemotePlayers?.();
     if (remotes) {
       for (const rp of remotes.values()) {
         const { rx, ry } = worldToRadar(rp.avatar.position.x, rp.avatar.position.z);
@@ -839,6 +854,14 @@ export function createMinimapSystem({
         ctx.lineWidth = 1.2;
         ctx.stroke();
       }
+    }
+    if (hideOthers) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+      ctx.fillRect(4, h - 18, 56, 14);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 8.5px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('🕵 Hidden', 8, h - 8);
     }
 
     drawPlayerArrow(ctx, pSelf.rx, pSelf.ry, pose.yaw, 5.2);
@@ -1058,7 +1081,8 @@ export function createMinimapSystem({
     },
     update() {
       const now = performance.now();
-      if (now - lastDrawAt < 48) return;
+      const minInterval = isOpen ? 50 : isMobile ? 140 : 100;
+      if (now - lastDrawAt < minInterval) return;
       lastDrawAt = now;
       if (isOpen) drawFullMap();
       if (radarEl && !document.body.classList.contains('modal-open')) {

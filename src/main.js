@@ -4114,6 +4114,15 @@ async function loadCampus() {
   }
   renderer.shadowMap.needsUpdate = true;
 
+  // Staggered idle pre-warm of all 5 time-of-day PMREM envMaps so phase changes NEVER stall the GPU!
+  for (let i = 1; i < TIME_PRESETS.length; i++) {
+    setTimeout(() => {
+      try {
+        getPresetEnvMap(i);
+      } catch {}
+    }, 1800 + i * 700);
+  }
+
   // Persist freshly drawn procedural textures once after a short settle delay so entry stays buttery smooth
   setTimeout(() => {
     flushPendingTexturesToCache()
@@ -4634,8 +4643,16 @@ function updateTimeTransition(dt) {
 
 let autoCycleEnabled = true;
 let autoCycleElapsed = 0;
+let autoCycleSyncAccum = 0;
 const AUTO_CROSSFADE_SEC = 22.0;
-const scratchPresetState = cloneTimeState(currentTimeState);
+const cycleFromState = cloneTimeState(currentTimeState);
+const cycleToState = cloneTimeState(currentTimeState);
+const RAIN_CLOUD_COL = new THREE.Color(0x4b5563);
+const BOLT_CLOUD_COL = new THREE.Color(0xdbeafe);
+const RAIN_TOP_COL = new THREE.Color(0x283244);
+const BOLT_TOP_COL = new THREE.Color(0x93c5fd);
+const RAIN_HOR_COL = new THREE.Color(0x64748b);
+const BOLT_HOR_COL = new THREE.Color(0xcbe5ff);
 
 function updateAutoTimeCycle(dt) {
   if (!autoCycleEnabled || timeTransition || trailerCam.isActive()) return;
@@ -4648,6 +4665,7 @@ function updateAutoTimeCycle(dt) {
 
   if (autoCycleElapsed >= dur) {
     autoCycleElapsed -= dur;
+    autoCycleSyncAccum = 0;
     timeIndex = nextIdx;
     scene.environment = getPresetEnvMap(timeIndex);
     setTimeStateFromPreset(currentTimeState, TIME_PRESETS[timeIndex]);
@@ -4661,42 +4679,21 @@ function updateAutoTimeCycle(dt) {
 
   const fadeStart = dur - fadeDur;
   if (autoCycleElapsed > fadeStart) {
+    autoCycleSyncAccum += dt;
+    if (autoCycleSyncAccum < 0.065) return; // ~15 Hz zero-alloc smooth crossfade!
+    autoCycleSyncAccum = 0;
+
     const rawT = Math.min(1, (autoCycleElapsed - fadeStart) / fadeDur);
     const t = rawT * rawT * (3 - 2 * rawT);
-    setTimeStateFromPreset(scratchPresetState, curPreset);
-    const fromSkyTop = scratchPresetState.skyTop.clone();
-    const fromSkyMid = scratchPresetState.skyMid.clone();
-    const fromSkyHor = scratchPresetState.skyHorizon.clone();
-    const fromFog = scratchPresetState.fog.clone();
-    const fromSunCol = scratchPresetState.sunColor.clone();
-    const fromSunPos = scratchPresetState.sunPos.clone();
-    const fromSunHalo = scratchPresetState.sunHaloColor.clone();
-    const fromSunDisc = scratchPresetState.sunDiscColor.clone();
-    const fromCloud = scratchPresetState.cloudColor.clone();
-    const fromHemiSky = scratchPresetState.hemiSky.clone();
-    const fromHemiGnd = scratchPresetState.hemiGround.clone();
-    const fromFill = scratchPresetState.fillColor.clone();
-    const fromWater = scratchPresetState.waterColor.clone();
-    const fromLamp = scratchPresetState.lampColor.clone();
+    setTimeStateFromPreset(cycleFromState, curPreset);
+    setTimeStateFromPreset(cycleToState, nextPreset);
 
-    setTimeStateFromPreset(scratchPresetState, nextPreset);
-    currentTimeState.skyTop.copy(fromSkyTop).lerp(scratchPresetState.skyTop, t);
-    currentTimeState.skyMid.copy(fromSkyMid).lerp(scratchPresetState.skyMid, t);
-    currentTimeState.skyHorizon.copy(fromSkyHor).lerp(scratchPresetState.skyHorizon, t);
-    currentTimeState.fog.copy(fromFog).lerp(scratchPresetState.fog, t);
-    currentTimeState.sunColor.copy(fromSunCol).lerp(scratchPresetState.sunColor, t);
-    currentTimeState.sunPos.copy(fromSunPos).lerp(scratchPresetState.sunPos, t);
-    currentTimeState.sunHaloColor.copy(fromSunHalo).lerp(scratchPresetState.sunHaloColor, t);
-    currentTimeState.sunDiscColor.copy(fromSunDisc).lerp(scratchPresetState.sunDiscColor, t);
-    currentTimeState.cloudColor.copy(fromCloud).lerp(scratchPresetState.cloudColor, t);
-    currentTimeState.hemiSky.copy(fromHemiSky).lerp(scratchPresetState.hemiSky, t);
-    currentTimeState.hemiGround.copy(fromHemiGnd).lerp(scratchPresetState.hemiGround, t);
-    currentTimeState.fillColor.copy(fromFill).lerp(scratchPresetState.fillColor, t);
-    currentTimeState.waterColor.copy(fromWater).lerp(scratchPresetState.waterColor, t);
-    currentTimeState.lampColor.copy(fromLamp).lerp(scratchPresetState.lampColor, t);
-
+    for (const key of COLOR_TIME_KEYS) {
+      currentTimeState[key].copy(cycleFromState[key]).lerp(cycleToState[key], t);
+    }
+    currentTimeState.sunPos.copy(cycleFromState.sunPos).lerp(cycleToState.sunPos, t);
     for (const key of NUMERIC_TIME_KEYS) {
-      currentTimeState[key] = THREE.MathUtils.lerp(curPreset[key] ?? 0, nextPreset[key] ?? 0, t);
+      currentTimeState[key] = THREE.MathUtils.lerp(cycleFromState[key], cycleToState[key], t);
     }
     if (t > 0.5 && timeLabelEl.textContent !== nextPreset.label) {
       timeLabelEl.textContent = nextPreset.label;
@@ -4704,7 +4701,7 @@ function updateAutoTimeCycle(dt) {
       audio.setTimeOfDay(nextPreset.label);
     }
     syncSceneFromTimeState();
-    if (shadowTickCounter % 10 === 0) updateLightPool(true);
+    if (shadowTickCounter % 12 === 0) updateLightPool(true);
   }
 }
 
@@ -4847,6 +4844,8 @@ const minimap = createMinimapSystem({
   getPlayerPose: () => ({ x: player.position.x, z: player.position.z, yaw: player.rotation.y }),
   getRemotePlayers: () => multiplayer.getRemotePlayers(),
   getQuestMarkers: () => quests.getActiveMarkers(),
+  shouldHideOtherPlayers: () => Boolean(miniGames?.isHideSeekActive?.()),
+  isMobile: isMobileDevice,
   onFastTravel: (pin) => {
     if (miniGames?.isTeleportBlocked?.()) {
       showCoffeeToast('🚫 Fast travel disabled during active mini-games!');
@@ -4958,6 +4957,10 @@ function cycleTimeOfDay() {
 }
 
 function toggleFreeCam() {
+  if (!freeCamMode && miniGames?.isAnyGameActive?.()) {
+    showCoffeeToast('📷 Free Cam is disabled during active mini-games!');
+    return false;
+  }
   freeCamMode = !freeCamMode;
   controls.enablePan = freeCamMode;
   if (!freeCamMode) snapFollowCamera();
@@ -6326,10 +6329,20 @@ function resolveCameraCollisions() {
 
 function updateCameraForStructure() {
   player.visible = true;
+  const maxAllowed = miniGames?.getMaxCameraDistance?.() ?? 420;
   controls.minDistance = freeCamMode ? 2.5 : 1.5;
-  controls.maxDistance = 420;
+  controls.maxDistance = maxAllowed;
   controls.minPolarAngle = 0.08;
   controls.maxPolarAngle = 1.62;
+  // Clamp live camera distance immediately when a mini-game restricts zoom-out
+  if (!freeCamMode && maxAllowed < 100) {
+    camOffsetScratch.copy(camera.position).sub(controls.target);
+    const curDist = camOffsetScratch.length();
+    if (curDist > maxAllowed) {
+      camOffsetScratch.setLength(maxAllowed);
+      camera.position.copy(controls.target).add(camOffsetScratch);
+    }
+  }
 }
 
 function updateMouseLook(dt) {
@@ -6719,17 +6732,17 @@ function animate() {
       skyUniforms.cloudOpacity.value = Math.min(0.96, currentTimeState.cloudOpacity + rainI * 0.42);
       skyUniforms.cloudColor.value
         .copy(currentTimeState.cloudColor)
-        .lerp(new THREE.Color(0x4b5563), rainI * 0.58)
-        .lerp(new THREE.Color(0xdbeafe), Math.min(0.95, boltFlash * 0.78));
+        .lerp(RAIN_CLOUD_COL, rainI * 0.58)
+        .lerp(BOLT_CLOUD_COL, Math.min(0.95, boltFlash * 0.78));
       skyUniforms.sunDiscSize.value = THREE.MathUtils.lerp(currentTimeState.sunDiscSize, 1.0, rainI * 0.9);
       skyUniforms.topColor.value
         .copy(currentTimeState.skyTop)
-        .lerp(new THREE.Color(0x283244), rainI * 0.55)
-        .lerp(new THREE.Color(0x93c5fd), Math.min(0.65, boltFlash * 0.45));
+        .lerp(RAIN_TOP_COL, rainI * 0.55)
+        .lerp(BOLT_TOP_COL, Math.min(0.65, boltFlash * 0.45));
       skyUniforms.horizonColor.value
         .copy(currentTimeState.skyHorizon)
-        .lerp(new THREE.Color(0x64748b), rainI * 0.48)
-        .lerp(new THREE.Color(0xcbe5ff), Math.min(0.75, boltFlash * 0.55));
+        .lerp(RAIN_HOR_COL, rainI * 0.48)
+        .lerp(BOLT_HOR_COL, Math.min(0.75, boltFlash * 0.55));
       if (boltFlash > 0.01) {
         hemiLight.intensity = currentTimeState.hemiIntensity * activeGraphics.brightness + boltFlash * 0.85;
         fillLight.intensity = currentTimeState.fillIntensity * activeGraphics.brightness + boltFlash * 0.75;
@@ -6785,9 +6798,10 @@ function animate() {
     shadowTickCounter += 1;
     const rate = activeGraphics.shadowRate;
     if (
-      (timeTransition && shadowTickCounter % 5 === 0) ||
-      (rate === 'smooth' && (isLocalMoving || trafficSystem)) ||
-      (rate === 'throttled' && shadowTickCounter % 18 === 0)
+      (timeTransition && shadowTickCounter % 12 === 0) ||
+      (rate === 'smooth' && (isLocalMoving || shadowTickCounter % 20 === 0)) ||
+      (rate === 'throttled' &&
+        ((isLocalMoving && shadowTickCounter % 36 === 0) || shadowTickCounter % 180 === 0))
     ) {
       renderer.shadowMap.needsUpdate = true;
     }
@@ -6811,6 +6825,11 @@ function animate() {
       keeper.userData.rightArm.rotation.x = Math.sin(skyUniforms.time.value * 1.4) * 0.06;
     }
     keeper.userData.head.rotation.y = Math.sin(skyUniforms.time.value * 0.8 + 1.0) * 0.18;
+  }
+  // Prevent spying overhead via Free Cam or Trailer Cam during active mini-games
+  if (miniGames?.isAnyGameActive?.()) {
+    if (freeCamMode) toggleFreeCam();
+    if (trailerCam.isActive()) trailerCam.stop(true);
   }
   if (trailerCam.isActive()) {
     trailerCam.update(dt);
@@ -6895,6 +6914,20 @@ if (DEBUG_MODE) {
   window.__vpmSetRain = (intensity = 1, wetness = 1) => {
     weatherSystem?.setImmediateRain(intensity, wetness);
     syncSceneFromTimeState();
+  };
+  window.__vpmGetAntiCheat = () => ({
+    hideSeekActive: miniGames?.isHideSeekActive?.() ?? false,
+    anyGameActive: miniGames?.isAnyGameActive?.() ?? false,
+    maxCamDist: miniGames?.getMaxCameraDistance?.() ?? 420,
+    controlsMaxDist: controls.maxDistance,
+  });
+  window.__vpmTriggerTestMiniGame = (mode) => {
+    if (mode === 'hs') document.getElementById('mgHsAiHidersBtn')?.click();
+    if (mode === 'fb') document.getElementById('mgFbAiPenaltyBtn')?.click();
+    if (mode === 'stop') {
+      document.getElementById('mgHsStopBtn')?.click();
+      document.getElementById('mgFbStopBtn')?.click();
+    }
   };
   window.__vpmGetWeather = () => weatherSystem?.getState() || null;
   window.__vpmTriggerLightning = (power = 1.25) =>

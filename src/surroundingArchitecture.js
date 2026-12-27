@@ -317,12 +317,12 @@ export function createSurroundingArchitectureSystem({
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   makeInst(unitBox, concreteMat, parapetTransforms, { cast: true, colors: wallTintList });
   makeInst(unitBox, corniceMat, corniceTransforms, { cast: false });
-  makeInst(unitBox, chajjaMat, chajjaTransforms, { cast: true });
+  makeInst(unitBox, chajjaMat, chajjaTransforms, { cast: false });
   makeInst(unitBox, concreteMat, balconySlabTransforms, { cast: true, colors: balconyColors });
   makeInst(unitBox, railMat, balconyRailTransforms, { cast: false });
   makeInst(unitBox, frameMat, windowFrameTransforms, { cast: false, receive: false });
   makeInst(unitBox, awningMat, awningTransforms, { cast: true, colors: awningColorList });
-  makeInst(unitBox, railMat, awningPostTransforms, { cast: true });
+  makeInst(unitBox, railMat, awningPostTransforms, { cast: false });
   makeInst(unitBox, corniceMat, stairTransforms, { cast: true });
   makeInst(unitBox, corniceMat, tankBaseTransforms, { cast: false });
   makeInst(new THREE.CylinderGeometry(1, 1, 1, 10), tankMat, tankTransforms, { cast: true });

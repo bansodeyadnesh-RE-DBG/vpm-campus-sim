@@ -1092,6 +1092,21 @@ export function createMiniGamesManager({
     getSpeedLimits,
     isTeleportBlocked,
     areNametagsHidden,
+    isHideSeekActive: () =>
+      hsState.phase !== 'idle' || soloMode === 'ai_seeker' || soloMode === 'ai_hiders',
+    isAnyGameActive: () =>
+      hsState.phase !== 'idle' ||
+      fbState.phase !== 'idle' ||
+      Boolean(soloMode),
+    getMaxCameraDistance: () => {
+      if (hsState.phase !== 'idle' || soloMode === 'ai_seeker' || soloMode === 'ai_hiders') {
+        return 15;
+      }
+      if (fbState.phase !== 'idle' || soloMode === 'ai_penalty') {
+        return 24;
+      }
+      return 420;
+    },
     openModal,
     closeModal,
     isModalOpen: () => modalOpen,

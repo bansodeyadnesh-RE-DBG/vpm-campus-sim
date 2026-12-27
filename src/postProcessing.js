@@ -91,7 +91,15 @@ export function createPostProcessingPipeline({ renderer, scene, camera, width, h
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
 
+  const rainCoolTarget = new THREE.Vector3(0.92, 0.98, 1.06);
+  let lastLookKey = '';
+
   function updateLook({ bloomStrength, bloomThreshold, bloomRadius, glowScale = 1, rainIntensity = 0, label = 'Morning' }) {
+    const roundedRain = Math.round(rainIntensity * 25);
+    const key = `${label}|${bloomStrength.toFixed(3)}|${bloomThreshold.toFixed(3)}|${glowScale.toFixed(2)}|${roundedRain}`;
+    if (key === lastLookKey) return;
+    lastLookKey = key;
+
     bloomPass.strength = Math.max(0, bloomStrength * (0.62 + 0.38 * glowScale));
     bloomPass.threshold = bloomThreshold;
     bloomPass.radius = bloomRadius;
@@ -128,10 +136,10 @@ export function createPostProcessingPipeline({ renderer, scene, camera, width, h
       u.uCoolShadows.value.set(0.96, 0.99, 1.03);
       u.uVignette.value = 0.12;
     }
-    // Slight cool-emerald cinema shift during Thane monsoon showers
+    // Slight cool-emerald cinema shift during Thane monsoon showers (zero per-frame allocs)
     if (rainIntensity > 0.01) {
       u.uSaturation.value = THREE.MathUtils.lerp(u.uSaturation.value, 1.04, rainIntensity * 0.45);
-      u.uCoolShadows.value.lerp(new THREE.Vector3(0.92, 0.98, 1.06), rainIntensity * 0.5);
+      u.uCoolShadows.value.lerp(rainCoolTarget, rainIntensity * 0.5);
     }
   }
 

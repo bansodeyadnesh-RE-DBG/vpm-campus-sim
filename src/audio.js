@@ -293,10 +293,10 @@ export function createAudioEngine() {
     }
   }
 
-  // Exact #6 Heavy Squall Thunderclap stereo AudioBuffer synthesized once (zero extra HTTP downloads!)
+  // Synthesized at 22050 Hz (half CPU/memory, zero audible loss on deep thunderclaps)
   function getSquallThunderBuffer(c) {
     if (thunderBuffer) return thunderBuffer;
-    const sr = c.sampleRate;
+    const sr = 22050;
     const dur = 6.9;
     const len = Math.floor(dur * sr);
     const buffer = c.createBuffer(2, len, sr);
@@ -466,6 +466,12 @@ export function createAudioEngine() {
         masterGain.connect(ctx.destination);
         syncGains();
         startAmbientLoop(ctx);
+        // Pre-bake #6 thunder buffer during idle time so first strike never freezes a frame!
+        setTimeout(() => {
+          try {
+            if (ctx) getSquallThunderBuffer(ctx);
+          } catch {}
+        }, 1200);
       } catch {
         return null;
       }

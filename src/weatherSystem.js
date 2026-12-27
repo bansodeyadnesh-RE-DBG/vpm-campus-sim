@@ -15,7 +15,7 @@ export function createWeatherSystem({ isMobile = false, onToast = null, audio = 
   group.userData.noCameraCollide = true;
 
   // --- 1. Angled Monsoon Rain Streaks (1 crisp LineSegments draw call) ---
-  const streakCount = isMobile ? 700 : 1800;
+  const streakCount = isMobile ? 420 : 1400;
   const rainAreaX = isMobile ? 54 : 78;
   const rainAreaZ = isMobile ? 54 : 78;
   const rainHeight = 32;
@@ -45,7 +45,7 @@ export function createWeatherSystem({ isMobile = false, onToast = null, audio = 
   group.add(rainLines);
 
   // --- 2. Ground Splash Ripples on Paved Paths & Roads (InstancedMesh) ---
-  const splashCount = isMobile ? 24 : 52;
+  const splashCount = isMobile ? 18 : 40;
   const splashGeo = new THREE.RingGeometry(0.08, 0.105, 16);
   splashGeo.rotateX(-Math.PI / 2);
   const splashMat = new THREE.MeshBasicMaterial({
