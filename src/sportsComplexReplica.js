@@ -1069,6 +1069,8 @@ export function createSportsComplexReplica({ createScooter, eastSouthAnchor = nu
   group.add(buildPromenadeRibbon(promenadePts, 3.4, 0.098, paverMat));
 
   // Sealed seawall curb + twin rusted-steel rail fence connecting SE wall -> Creekside -> NE end!
+  // Uses exact thin diagonal segments (never bloated axis-aligned boxes that block (119, 57)!)
+  const sewallSegments = [];
   const seawallPts = [
     { x: seJoin.x, z: seJoin.z },
     { x: 140.2, z: 46.0 },
@@ -1113,12 +1115,7 @@ export function createSportsComplexReplica({ createScooter, eastSouthAnchor = nu
         group.add(post);
       }
     }
-    colliders.push({
-      cx: mx,
-      cz: mz,
-      hw: Math.abs(b.x - a.x) * 0.5 + 0.3,
-      hd: Math.abs(b.z - a.z) * 0.5 + 0.3,
-    });
+    sewallSegments.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z });
   }
 
   // Iconic Rusted-Brown Creeper Pergola Tunnel along Creekside (Video 2 00:06–00:10!)
@@ -1352,5 +1349,5 @@ export function createSportsComplexReplica({ createScooter, eastSouthAnchor = nu
     { x: 42, z: -132, r: 20 },
   ];
 
-  return { group, colliders, poolMeshes, promenadePts, g1PitchInfo, clearZones, updateLighting };
+  return { group, colliders, sewallSegments, poolMeshes, promenadePts, g1PitchInfo, clearZones, updateLighting };
 }

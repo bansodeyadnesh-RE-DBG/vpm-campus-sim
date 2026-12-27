@@ -76,6 +76,7 @@ export const BOUNDARY_CONFIG = {
 export const TIME_PRESETS = [
   {
     label: 'Morning',
+    durationSec: 95,
     skyTop: 0x1b468c,
     skyMid: 0x6b9de0,
     skyHorizon: 0xf7be8e,
@@ -113,6 +114,7 @@ export const TIME_PRESETS = [
   },
   {
     label: 'Midday',
+    durationSec: 135,
     skyTop: 0x245bb0,
     skyMid: 0x689de0,
     skyHorizon: 0xdbeafe,
@@ -150,6 +152,7 @@ export const TIME_PRESETS = [
   },
   {
     label: 'Golden Hour',
+    durationSec: 75,
     skyTop: 0x2a3142,
     skyMid: 0x7d5d4e,
     skyHorizon: 0xe09654,
@@ -187,6 +190,7 @@ export const TIME_PRESETS = [
   },
   {
     label: 'Evening / Dusk',
+    durationSec: 85,
     skyTop: 0x0b1533,
     skyMid: 0x263560,
     skyHorizon: 0x9b644d,
@@ -224,6 +228,7 @@ export const TIME_PRESETS = [
   },
   {
     label: 'Night',
+    durationSec: 150,
     skyTop: 0x02040a,
     skyMid: 0x060b18,
     skyHorizon: 0x0f182a,

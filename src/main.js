@@ -3928,6 +3928,18 @@ async function loadCampus() {
   batchGroupMeshes(sportsComplexSystem.group, { forceNoCastShadow: isMobileDevice });
   scene.add(sportsComplexSystem.group);
   registerGroupBoxColliders(sportsComplexSystem.group, sportsComplexSystem.colliders);
+  if (Array.isArray(sportsComplexSystem.sewallSegments)) {
+    for (const seg of sportsComplexSystem.sewallSegments) {
+      compoundWallSegments.push({ ax: seg.ax, az: seg.az, bx: seg.bx, bz: seg.bz });
+      buildingColliders.push({
+        minX: Math.min(seg.ax, seg.bx) - 0.5,
+        maxX: Math.max(seg.ax, seg.bx) + 0.5,
+        minZ: Math.min(seg.az, seg.bz) - 0.5,
+        maxZ: Math.max(seg.az, seg.bz) + 0.5,
+        segments: [{ ax: seg.ax, az: seg.az, bx: seg.bx, bz: seg.bz }],
+      });
+    }
+  }
   sanctuaryPoolMeshes.push(...sportsComplexSystem.poolMeshes);
   landmarkClearZones.push(...sportsComplexSystem.clearZones);
   detectedSportsPitch = sportsComplexSystem.g1PitchInfo;
@@ -4620,7 +4632,84 @@ function updateTimeTransition(dt) {
   }
 }
 
+let autoCycleEnabled = true;
+let autoCycleElapsed = 0;
+const AUTO_CROSSFADE_SEC = 22.0;
+const scratchPresetState = cloneTimeState(currentTimeState);
+
+function updateAutoTimeCycle(dt) {
+  if (!autoCycleEnabled || timeTransition || trailerCam.isActive()) return;
+  const curPreset = TIME_PRESETS[timeIndex];
+  const nextIdx = (timeIndex + 1) % TIME_PRESETS.length;
+  const nextPreset = TIME_PRESETS[nextIdx];
+  const dur = Math.max(30, curPreset.durationSec || 90);
+  const fadeDur = Math.min(AUTO_CROSSFADE_SEC, dur * 0.45);
+  autoCycleElapsed += dt;
+
+  if (autoCycleElapsed >= dur) {
+    autoCycleElapsed -= dur;
+    timeIndex = nextIdx;
+    scene.environment = getPresetEnvMap(timeIndex);
+    setTimeStateFromPreset(currentTimeState, TIME_PRESETS[timeIndex]);
+    timeLabelEl.textContent = TIME_PRESETS[timeIndex].label;
+    audio.setTimeOfDay(TIME_PRESETS[timeIndex].label);
+    syncSceneFromTimeState();
+    updateLightPool(true);
+    if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
+    return;
+  }
+
+  const fadeStart = dur - fadeDur;
+  if (autoCycleElapsed > fadeStart) {
+    const rawT = Math.min(1, (autoCycleElapsed - fadeStart) / fadeDur);
+    const t = rawT * rawT * (3 - 2 * rawT);
+    setTimeStateFromPreset(scratchPresetState, curPreset);
+    const fromSkyTop = scratchPresetState.skyTop.clone();
+    const fromSkyMid = scratchPresetState.skyMid.clone();
+    const fromSkyHor = scratchPresetState.skyHorizon.clone();
+    const fromFog = scratchPresetState.fog.clone();
+    const fromSunCol = scratchPresetState.sunColor.clone();
+    const fromSunPos = scratchPresetState.sunPos.clone();
+    const fromSunHalo = scratchPresetState.sunHaloColor.clone();
+    const fromSunDisc = scratchPresetState.sunDiscColor.clone();
+    const fromCloud = scratchPresetState.cloudColor.clone();
+    const fromHemiSky = scratchPresetState.hemiSky.clone();
+    const fromHemiGnd = scratchPresetState.hemiGround.clone();
+    const fromFill = scratchPresetState.fillColor.clone();
+    const fromWater = scratchPresetState.waterColor.clone();
+    const fromLamp = scratchPresetState.lampColor.clone();
+
+    setTimeStateFromPreset(scratchPresetState, nextPreset);
+    currentTimeState.skyTop.copy(fromSkyTop).lerp(scratchPresetState.skyTop, t);
+    currentTimeState.skyMid.copy(fromSkyMid).lerp(scratchPresetState.skyMid, t);
+    currentTimeState.skyHorizon.copy(fromSkyHor).lerp(scratchPresetState.skyHorizon, t);
+    currentTimeState.fog.copy(fromFog).lerp(scratchPresetState.fog, t);
+    currentTimeState.sunColor.copy(fromSunCol).lerp(scratchPresetState.sunColor, t);
+    currentTimeState.sunPos.copy(fromSunPos).lerp(scratchPresetState.sunPos, t);
+    currentTimeState.sunHaloColor.copy(fromSunHalo).lerp(scratchPresetState.sunHaloColor, t);
+    currentTimeState.sunDiscColor.copy(fromSunDisc).lerp(scratchPresetState.sunDiscColor, t);
+    currentTimeState.cloudColor.copy(fromCloud).lerp(scratchPresetState.cloudColor, t);
+    currentTimeState.hemiSky.copy(fromHemiSky).lerp(scratchPresetState.hemiSky, t);
+    currentTimeState.hemiGround.copy(fromHemiGnd).lerp(scratchPresetState.hemiGround, t);
+    currentTimeState.fillColor.copy(fromFill).lerp(scratchPresetState.fillColor, t);
+    currentTimeState.waterColor.copy(fromWater).lerp(scratchPresetState.waterColor, t);
+    currentTimeState.lampColor.copy(fromLamp).lerp(scratchPresetState.lampColor, t);
+
+    for (const key of NUMERIC_TIME_KEYS) {
+      currentTimeState[key] = THREE.MathUtils.lerp(curPreset[key] ?? 0, nextPreset[key] ?? 0, t);
+    }
+    if (t > 0.5 && timeLabelEl.textContent !== nextPreset.label) {
+      timeLabelEl.textContent = nextPreset.label;
+      scene.environment = getPresetEnvMap(nextIdx);
+      audio.setTimeOfDay(nextPreset.label);
+    }
+    syncSceneFromTimeState();
+    if (shadowTickCounter % 10 === 0) updateLightPool(true);
+  }
+}
+
 function applyTimeOfDay(idx, immediate = false) {
+  autoCycleElapsed = 0;
   const preset = TIME_PRESETS[idx];
   scene.environment = getPresetEnvMap(idx);
   timeLabelEl.textContent = preset.label;
@@ -6614,19 +6703,40 @@ function animate() {
     // Smooth wet-asphalt & wet-paver sheen during Thane monsoon showers (and gradual dry-out!)
     const wet = ws.wetness;
     const rainI = ws.rainIntensity;
+    const boltFlash = ws.lightningFlash || 0;
     roadMat.roughness = THREE.MathUtils.lerp(1.0, 0.46, wet);
     roadMat.envMapIntensity = THREE.MathUtils.lerp(0.3, 0.72, wet);
     roadMat.color.setScalar(THREE.MathUtils.lerp(1.0, 0.72, wet));
     footpathMat.roughness = THREE.MathUtils.lerp(1.0, 0.55, wet);
     footpathMat.envMapIntensity = THREE.MathUtils.lerp(0.35, 0.78, wet);
-    // Authentic monsoon overcast sky & sun softening during heavy showers
-    if (rainI > 0.01) {
-      sun.intensity = currentTimeState.sunIntensity * activeGraphics.brightness * THREE.MathUtils.lerp(1.0, 0.38, rainI);
-      skyUniforms.cloudOpacity.value = Math.min(0.95, currentTimeState.cloudOpacity + rainI * 0.42);
-      skyUniforms.cloudColor.value.copy(currentTimeState.cloudColor).lerp(new THREE.Color(0x4b5563), rainI * 0.58);
+    // Authentic monsoon overcast sky, sun softening & cool electric-blue lightning flashes!
+    if (rainI > 0.01 || boltFlash > 0.01) {
+      sun.intensity =
+        currentTimeState.sunIntensity *
+        activeGraphics.brightness *
+        THREE.MathUtils.lerp(1.0, 0.38, rainI) +
+        boltFlash * 1.15;
+      skyUniforms.cloudOpacity.value = Math.min(0.96, currentTimeState.cloudOpacity + rainI * 0.42);
+      skyUniforms.cloudColor.value
+        .copy(currentTimeState.cloudColor)
+        .lerp(new THREE.Color(0x4b5563), rainI * 0.58)
+        .lerp(new THREE.Color(0xdbeafe), Math.min(0.95, boltFlash * 0.78));
       skyUniforms.sunDiscSize.value = THREE.MathUtils.lerp(currentTimeState.sunDiscSize, 1.0, rainI * 0.9);
-      skyUniforms.topColor.value.copy(currentTimeState.skyTop).lerp(new THREE.Color(0x283244), rainI * 0.55);
-      skyUniforms.horizonColor.value.copy(currentTimeState.skyHorizon).lerp(new THREE.Color(0x64748b), rainI * 0.48);
+      skyUniforms.topColor.value
+        .copy(currentTimeState.skyTop)
+        .lerp(new THREE.Color(0x283244), rainI * 0.55)
+        .lerp(new THREE.Color(0x93c5fd), Math.min(0.65, boltFlash * 0.45));
+      skyUniforms.horizonColor.value
+        .copy(currentTimeState.skyHorizon)
+        .lerp(new THREE.Color(0x64748b), rainI * 0.48)
+        .lerp(new THREE.Color(0xcbe5ff), Math.min(0.75, boltFlash * 0.55));
+      if (boltFlash > 0.01) {
+        hemiLight.intensity = currentTimeState.hemiIntensity * activeGraphics.brightness + boltFlash * 0.85;
+        fillLight.intensity = currentTimeState.fillIntensity * activeGraphics.brightness + boltFlash * 0.75;
+      } else {
+        hemiLight.intensity = currentTimeState.hemiIntensity * activeGraphics.brightness;
+        fillLight.intensity = currentTimeState.fillIntensity * activeGraphics.brightness;
+      }
     } else if (!timeTransition) {
       sun.intensity = currentTimeState.sunIntensity * activeGraphics.brightness;
       skyUniforms.cloudOpacity.value = currentTimeState.cloudOpacity;
@@ -6634,6 +6744,8 @@ function animate() {
       skyUniforms.sunDiscSize.value = currentTimeState.sunDiscSize;
       skyUniforms.topColor.value.copy(currentTimeState.skyTop);
       skyUniforms.horizonColor.value.copy(currentTimeState.skyHorizon);
+      hemiLight.intensity = currentTimeState.hemiIntensity * activeGraphics.brightness;
+      fillLight.intensity = currentTimeState.fillIntensity * activeGraphics.brightness;
     }
     puddlesSystem?.update({
       time: skyUniforms.time.value,
@@ -6668,6 +6780,7 @@ function animate() {
   });
 
   updateTimeTransition(dt);
+  updateAutoTimeCycle(dt);
   if (renderer.shadowMap.enabled) {
     shadowTickCounter += 1;
     const rate = activeGraphics.shadowRate;
@@ -6784,6 +6897,32 @@ if (DEBUG_MODE) {
     syncSceneFromTimeState();
   };
   window.__vpmGetWeather = () => weatherSystem?.getState() || null;
+  window.__vpmTriggerLightning = (power = 1.25) =>
+    weatherSystem?.triggerLightning({ x: player.position.x, z: player.position.z }, power, 0.25);
+  window.__vpmGetTimeCycle = () => ({
+    timeIndex,
+    label: TIME_PRESETS[timeIndex]?.label,
+    durationSec: TIME_PRESETS[timeIndex]?.durationSec,
+    elapsed: Number(autoCycleElapsed.toFixed(2)),
+    totalCycleSec: TIME_PRESETS.reduce((s, p) => s + (p.durationSec || 0), 0),
+    allDurations: TIME_PRESETS.map((p) => ({ label: p.label, durationSec: p.durationSec })),
+  });
+  window.__vpmTestWalk = (sx, sz, tx, tz, steps = 40) => {
+    const pos = new THREE.Vector3(sx, 0, sz);
+    const stepX = (tx - sx) / steps;
+    const stepZ = (tz - sz) / steps;
+    for (let i = 0; i < steps; i++) {
+      pos.x += stepX;
+      pos.z += stepZ;
+      resolveCollisions(pos, 0.65);
+    }
+    return {
+      start: [sx, sz],
+      target: [tx, tz],
+      end: [Number(pos.x.toFixed(2)), Number(pos.z.toFixed(2))],
+      reached: Math.hypot(pos.x - tx, pos.z - tz) < 1.2,
+    };
+  };
   window.__vpmGetGates = () => ({
     g1: teleportPoints.gate1 || null,
     g2: gate2System?.group ? { x: gate2System.group.position.x, z: gate2System.group.position.z, rotY: gate2System.group.rotation.y, L: gate2System.tunnelLength } : null,

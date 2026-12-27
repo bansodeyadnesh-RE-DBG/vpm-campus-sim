@@ -168,6 +168,120 @@ export function createWeatherSystem({ isMobile = false, onToast = null, audio = 
     mistSprites.push({ sprite: sp, angle: a, dist, y: sp.position.y });
   }
 
+  // --- 6. Forked 3D Sky Lightning Bolt (vivid electric blue-white during storms) ---
+  const boltMaxSegs = 46;
+  const boltPositions = new Float32Array(boltMaxSegs * 2 * 3);
+  const boltGeo = new THREE.BufferGeometry();
+  boltGeo.setAttribute('position', new THREE.BufferAttribute(boltPositions, 3));
+  const boltMat = new THREE.LineBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const boltLines = new THREE.LineSegments(boltGeo, boltMat);
+  boltLines.frustumCulled = false;
+  boltLines.visible = false;
+  group.add(boltLines);
+
+  // Subtle vertical sheet-glow ribbon aligned behind the bolt for dramatic bloom
+  const sheetGeo = new THREE.PlaneGeometry(58, 120);
+  const sheetMat = new THREE.MeshBasicMaterial({
+    map: mistTex,
+    color: 0xbae6fd,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const sheetMesh = new THREE.Mesh(sheetGeo, sheetMat);
+  sheetMesh.visible = false;
+  group.add(sheetMesh);
+
+  let nextBoltIn = 6.5;
+  let boltTimer = 0;
+  let boltDuration = 0.42;
+  let boltStrength = 0;
+  let lightningFlash = 0;
+  let pendingThunderTimer = -1;
+  let pendingThunderSpec = null;
+
+  function buildForkedBolt(anchorX, anchorZ) {
+    const az = Math.random() * Math.PI * 2;
+    const dist = 125 + Math.random() * 85;
+    const topX = anchorX + Math.cos(az) * dist;
+    const topZ = anchorZ + Math.sin(az) * dist;
+    const topY = 128 + Math.random() * 24;
+    let segIdx = 0;
+    const writeSeg = (ax, ay, azp, bx, by, bzp) => {
+      if (segIdx >= boltMaxSegs) return;
+      const o = segIdx * 6;
+      boltPositions[o] = ax;
+      boltPositions[o + 1] = ay;
+      boltPositions[o + 2] = azp;
+      boltPositions[o + 3] = bx;
+      boltPositions[o + 4] = by;
+      boltPositions[o + 5] = bzp;
+      segIdx += 1;
+    };
+
+    const steps = 16;
+    let px = topX;
+    let py = topY;
+    let pz = topZ;
+    for (let i = 1; i <= steps; i++) {
+      const f = i / steps;
+      const ny = THREE.MathUtils.lerp(topY, 16, f);
+      const nx = topX + (Math.random() - 0.5) * 26 * Math.sin(f * Math.PI);
+      const nz = topZ + (Math.random() - 0.5) * 26 * Math.sin(f * Math.PI);
+      writeSeg(px, py, pz, nx, ny, nz);
+
+      // Forked side branches for authentic thunderstorm drama!
+      if ((i === 4 || i === 8 || i === 11) && segIdx + 6 < boltMaxSegs) {
+        let bx = nx;
+        let by = ny;
+        let bz = nz;
+        const dirX = Math.random() > 0.5 ? 1 : -1;
+        const dirZ = (Math.random() - 0.5) * 1.4;
+        for (let j = 0; j < 4; j++) {
+          const nbx = bx + dirX * (5 + Math.random() * 9);
+          const nby = by - (7 + Math.random() * 8);
+          const nbz = bz + dirZ * (4 + Math.random() * 6);
+          writeSeg(bx, by, bz, nbx, nby, nbz);
+          bx = nbx;
+          by = nby;
+          bz = nbz;
+        }
+      }
+      px = nx;
+      py = ny;
+      pz = nz;
+    }
+    boltGeo.setDrawRange(0, segIdx * 2);
+    boltGeo.attributes.position.needsUpdate = true;
+
+    sheetMesh.position.set(topX, topY * 0.62, topZ);
+    sheetMesh.lookAt(anchorX, 20, anchorZ);
+  }
+
+  function triggerLightning(anchorPos = { x: 0, z: 0 }, powerScale = 1.0, forceDistance = null) {
+    buildForkedBolt(anchorPos.x ?? 0, anchorPos.z ?? 0);
+    const distance = forceDistance ?? 0.14 + Math.random() * 0.72;
+    boltStrength = Math.max(0.25, Math.min(1.45, powerScale));
+    boltDuration = 0.44 + Math.random() * 0.16;
+    boltTimer = boltDuration;
+    lightningFlash = boltStrength;
+    boltLines.visible = true;
+    sheetMesh.visible = true;
+    pendingThunderTimer = distance * 1.25;
+    pendingThunderSpec = {
+      intensity: Math.max(0.22, Math.min(1.2, boltStrength * (1.05 - distance * 0.45))),
+      distance,
+    };
+  }
+
   // --- Monsoon Cycle State Machine (never rains permanently!) ---
   let phase = 'dry'; // 'dry' | 'buildup' | 'rain' | 'taper'
   let phaseTimer = 0;
@@ -359,6 +473,48 @@ export function createWeatherSystem({ isMobile = false, onToast = null, audio = 
       m.angle += dt * 0.012;
       m.sprite.position.set(cx + Math.cos(m.angle) * m.dist, m.y, cz + Math.sin(m.angle) * m.dist);
     }
+
+    // Thunderstorm lightning intensity scales dramatically higher at Evening/Dusk & Night!
+    const nightBoost = 0.34 + nightFactor * 0.96; // 0.34x bright day -> 1.30x dramatic night/evening!
+    if (rainIntensity > 0.38) {
+      nextBoltIn -= dt;
+      if (nextBoltIn <= 0) {
+        triggerLightning({ x: cx, z: cz }, nightBoost * (0.78 + rainIntensity * 0.34));
+        const baseInterval = nightFactor > 0.45 ? 5.2 + Math.random() * 5.6 : 10.5 + Math.random() * 8.5;
+        nextBoltIn = baseInterval;
+      }
+    } else {
+      nextBoltIn = Math.min(nextBoltIn, 3.2);
+    }
+
+    // Double-flash lightning envelope (flash -> dip -> secondary flicker -> smooth decay)
+    if (boltTimer > 0) {
+      boltTimer = Math.max(0, boltTimer - dt);
+      const p = 1.0 - boltTimer / boltDuration;
+      let env = 0;
+      if (p < 0.14) env = 1.0;
+      else if (p < 0.28) env = 0.2;
+      else if (p < 0.42) env = 0.82;
+      else env = Math.max(0, 1.0 - (p - 0.42) / 0.58) ** 2;
+
+      lightningFlash = env * boltStrength;
+      boltMat.opacity = Math.min(1.0, env * (0.55 + boltStrength * 0.45));
+      sheetMat.opacity = Math.min(0.65, env * (0.28 + boltStrength * 0.32));
+      boltLines.visible = boltMat.opacity > 0.02;
+      sheetMesh.visible = sheetMat.opacity > 0.02;
+    } else {
+      lightningFlash = 0;
+      boltLines.visible = false;
+      sheetMesh.visible = false;
+    }
+
+    if (pendingThunderTimer >= 0) {
+      pendingThunderTimer -= dt;
+      if (pendingThunderTimer < 0 && pendingThunderSpec) {
+        audio?.playThunder?.(pendingThunderSpec);
+        pendingThunderSpec = null;
+      }
+    }
   }
 
   return {
@@ -367,6 +523,7 @@ export function createWeatherSystem({ isMobile = false, onToast = null, audio = 
     triggerRain,
     stopRain,
     setImmediateRain,
+    triggerLightning,
     setEnabled(val) {
       enabled = Boolean(val);
     },
@@ -374,6 +531,8 @@ export function createWeatherSystem({ isMobile = false, onToast = null, audio = 
       phase,
       rainIntensity,
       wetness,
+      lightningFlash,
+      boltActive: boltLines.visible,
       enabled,
       nextAutoRainIn: Math.round(nextAutoRainIn),
     }),

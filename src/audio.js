@@ -45,6 +45,8 @@ export function createAudioEngine() {
   let droneMixGain = null;
   let rainMixGain = null;
   let rainFilter = null;
+  let rainPatterGain = null;
+  let rainPatterFilter = null;
   let rainIntensity = 0;
   const ambientLoopNodes = [];
   let ambientTimer = null;
@@ -130,14 +132,14 @@ export function createAudioEngine() {
       creekMixGain.gain.value = 0.0001;
       creekMixGain.connect(ambientGain);
 
-      // Filtered pink-noise Thane monsoon rain patter (silent until rain starts)
+      // Filtered pink-noise Thane monsoon rain wash + crisp high-freq stone/leaf patter
       const rainSrc = c.createBufferSource();
       rainSrc.buffer = pinkNoiseBuffer;
       rainSrc.loop = true;
       rainFilter = c.createBiquadFilter();
       rainFilter.type = 'bandpass';
-      rainFilter.frequency.value = 1150;
-      rainFilter.Q.value = 0.55;
+      rainFilter.frequency.value = 1050;
+      rainFilter.Q.value = 0.45;
       rainMixGain = c.createGain();
       rainMixGain.gain.value = 0.0;
       rainSrc.connect(rainFilter);
@@ -145,6 +147,20 @@ export function createAudioEngine() {
       rainMixGain.connect(ambientGain);
       rainSrc.start(0);
       ambientLoopNodes.push(rainSrc);
+
+      const patterSrc = c.createBufferSource();
+      patterSrc.buffer = pinkNoiseBuffer;
+      patterSrc.loop = true;
+      rainPatterFilter = c.createBiquadFilter();
+      rainPatterFilter.type = 'highpass';
+      rainPatterFilter.frequency.value = 2850;
+      rainPatterGain = c.createGain();
+      rainPatterGain.gain.value = 0.0;
+      patterSrc.connect(rainPatterFilter);
+      rainPatterFilter.connect(rainPatterGain);
+      rainPatterGain.connect(ambientGain);
+      patterSrc.start(0, 1.3);
+      ambientLoopNodes.push(patterSrc);
 
       const cBed = c.createBufferSource();
       cBed.buffer = pinkNoiseBuffer;
@@ -463,8 +479,74 @@ export function createAudioEngine() {
       rainIntensity = Math.max(0, Math.min(1, Number(val) || 0));
       if (!ctx || !rainMixGain || !rainFilter) return;
       const now = ctx.currentTime;
-      rainMixGain.gain.setTargetAtTime(rainIntensity * 0.78, now, 0.35);
-      rainFilter.frequency.setTargetAtTime(920 + rainIntensity * 640, now, 0.35);
+      rainMixGain.gain.setTargetAtTime(rainIntensity * 0.92, now, 0.35);
+      rainFilter.frequency.setTargetAtTime(780 + rainIntensity * 580, now, 0.35);
+      rainPatterGain?.gain.setTargetAtTime(rainIntensity * 0.34, now, 0.35);
+    },
+    playThunder({ intensity = 0.75, distance = 0.35 } = {}) {
+      const c = ensureContext();
+      if (!c || !enabled || !sfxGain || !pinkNoiseBuffer) return;
+      try {
+        const now = c.currentTime;
+        const amp = Math.max(0.18, Math.min(1.25, intensity));
+        const dist = Math.max(0.05, Math.min(1.0, distance));
+        const dur = 3.2 + (1.0 - dist) * 2.2;
+
+        // 1. Sharp electric crack for close lightning strikes
+        if (dist < 0.45) {
+          const crackSrc = c.createBufferSource();
+          crackSrc.buffer = pinkNoiseBuffer;
+          const crackFilt = c.createBiquadFilter();
+          crackFilt.type = 'bandpass';
+          crackFilt.frequency.setValueAtTime(1900, now);
+          crackFilt.frequency.exponentialRampToValueAtTime(420, now + 0.28);
+          crackFilt.Q.value = 0.9;
+          const crackGain = c.createGain();
+          crackGain.gain.setValueAtTime(0.001, now);
+          crackGain.gain.linearRampToValueAtTime(amp * (0.55 - dist * 0.7), now + 0.015);
+          crackGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.38);
+          crackSrc.connect(crackFilt);
+          crackFilt.connect(crackGain);
+          crackGain.connect(sfxGain);
+          crackSrc.start(now, Math.random() * 1.5);
+          crackSrc.stop(now + 0.42);
+        }
+
+        // 2. Deep chest-thumping booming thunder drop
+        const boomOsc = c.createOscillator();
+        boomOsc.type = 'triangle';
+        boomOsc.frequency.setValueAtTime(64 - dist * 16, now + 0.02);
+        boomOsc.frequency.exponentialRampToValueAtTime(28, now + 0.95);
+        const boomGain = c.createGain();
+        boomGain.gain.setValueAtTime(0.001, now);
+        boomGain.gain.linearRampToValueAtTime(amp * (0.48 - dist * 0.18), now + 0.08);
+        boomGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.15);
+        boomOsc.connect(boomGain);
+        boomGain.connect(sfxGain);
+        boomOsc.start(now);
+        boomOsc.stop(now + 1.2);
+
+        // 3. Long rolling low-frequency thunder echo across Thane Creek
+        const rollSrc = c.createBufferSource();
+        rollSrc.buffer = pinkNoiseBuffer;
+        const rollFilt = c.createBiquadFilter();
+        rollFilt.type = 'lowpass';
+        rollFilt.frequency.setValueAtTime(340 - dist * 180, now + 0.04);
+        rollFilt.frequency.exponentialRampToValueAtTime(75, now + dur);
+        const rollGain = c.createGain();
+        rollGain.gain.setValueAtTime(0.001, now);
+        rollGain.gain.linearRampToValueAtTime(amp * 0.65, now + 0.12 + dist * 0.25);
+        rollGain.gain.setValueAtTime(amp * 0.42, now + 0.75);
+        rollGain.gain.linearRampToValueAtTime(amp * 0.52, now + 1.05);
+        rollGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+        rollSrc.connect(rollFilt);
+        rollFilt.connect(rollGain);
+        rollGain.connect(sfxGain);
+        rollSrc.start(now, Math.random() * 1.2);
+        rollSrc.stop(now + dur + 0.15);
+      } catch {
+        // Ignore audio scheduling errors in restricted contexts
+      }
     },
     playStep(sprint = false, slow = false, surface = 'concrete') {
       const now = performance.now();
